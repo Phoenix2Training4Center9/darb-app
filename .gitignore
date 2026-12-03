@@ -1,0 +1,12 @@
+.env
+.env.local
+.env.*.local
+node_modules/
+.next/
+build/
+.dart_tool/
+*.apk
+*.aab
+*.keystore
+*.jks
+.DS_Store

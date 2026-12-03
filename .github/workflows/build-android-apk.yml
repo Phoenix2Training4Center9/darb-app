@@ -1,0 +1,47 @@
+name: Build DARB Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'apps/student_app/**'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.0'
+          channel: 'stable'
+
+      - name: Ensure Android platform files exist
+        working-directory: apps/student_app
+        run: |
+          if [ ! -d "android" ]; then
+            flutter create /tmp/darb_android --platforms=android --org com.darb.edu --project-name darb_student
+            cp -r /tmp/darb_android/android ./android
+          fi
+
+      - name: Install dependencies & build debug APK
+        working-directory: apps/student_app
+        run: |
+          flutter pub get
+          flutter build apk --debug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: darb-student-debug-apk
+          path: apps/student_app/build/app/outputs/flutter-apk/app-debug.apk
