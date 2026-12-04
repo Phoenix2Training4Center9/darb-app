@@ -5,6 +5,24 @@ const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://rxpwjmbfpv
 const SUPABASE_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_zBCa3Te9_f5zv9cgcEGriw_mlpTpFPC';
 const DAILY_FREE_LIMIT = 15;
 
+async function callGemini(apiKey: string, model: string, systemInstruction: string, prompt: string) {
+  return fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: systemInstruction }] },
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.4, maxOutputTokens: 1200 },
+      }),
+    }
+  );
+}
+
 export async function POST(req: NextRequest) {
   try {
     const authHeader = req.headers.get('authorization') || '';
@@ -28,7 +46,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'يرجى كتابة سؤالك أو النص أولاً.' }, { status: 400 });
     }
 
-    // Check daily quota
     const startOfDay = new Date();
     startOfDay.setUTCHours(0, 0, 0, 0);
     const { count } = await supabase
@@ -46,7 +63,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = (process.env.GEMINI_API_KEY || '').trim();
     if (!apiKey) {
       return NextResponse.json(
         { error: 'خدمة الذكاء الاصطناعي بانتظار إضافة مفتاح GEMINI_API_KEY في إعدادات Vercel.' },
@@ -59,21 +76,17 @@ export async function POST(req: NextRequest) {
         ? 'أنت مساعد دفتر المعرفة في منصة دَرْب التعليمية. حلّل النص أو الملاحظات التي يرسلها الطالب فقط، واستخرج منها الملخص أو التعريفات أو القوانين أو الأسئلة التدريبية بدقة دون اختلاق معلومات غير موجودة في النص. اكتب بلغة عربية فصحى مبسطة وواضحة.'
         : 'أنت المدرس الذكي في منصة دَرْب التعليمية لطلاب المرحلة الثانوية والشهادة السودانية. اشرح المفاهيم بلغة عربية فصحى مبسطة، وحل المسائل العلمية والرياضية خطوة بخطوة، وقدم مثالاً توضيحياً عند الحاجة. إذا لم تكن متأكداً من معلومة أو منهج محدد فاذكر ذلك بوضوح ولا تختلق مصادر.';
 
-    const aiRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.4, maxOutputTokens: 1200 },
-        }),
-      }
-    );
+    let aiRes = await callGemini(apiKey, 'gemini-2.5-flash', systemInstruction, prompt);
+    if (!aiRes.ok && aiRes.status === 404) {
+      aiRes = await callGemini(apiKey, 'gemini-2.0-flash', systemInstruction, prompt);
+    }
 
     if (!aiRes.ok) {
-      return NextResponse.json({ error: 'تعذر الحصول على رد من مزود الذكاء الاصطناعي حالياً.' }, { status: 502 });
+      const errText = await aiRes.text();
+      return NextResponse.json(
+        { error: `خطأ من مزود الذكاء (${aiRes.status}): ${errText.slice(0, 180)}` },
+        { status: 502 }
+      );
     }
 
     const aiJson = await aiRes.json();
@@ -81,7 +94,6 @@ export async function POST(req: NextRequest) {
       aiJson?.candidates?.[0]?.content?.parts?.[0]?.text ||
       'لم أتمكن من صياغة إجابة واضحة، حاول إعادة صياغة سؤالك.';
 
-    // Save conversation & messages
     const { data: conv } = await supabase
       .from('ai_conversations')
       .insert({ student_id: user.id, mode, title: prompt.slice(0, 60) })
