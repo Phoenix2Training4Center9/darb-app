@@ -5,24 +5,54 @@ const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://rxpwjmbfpv
 const SUPABASE_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_zBCa3Te9_f5zv9cgcEGriw_mlpTpFPC';
 const DAILY_FREE_LIMIT = 15;
 
-async function callGemini(apiKey: string, model: string, systemInstruction: string, prompt: string) {
-  const cleanModel = model.replace(/^models\//, '');
-  return fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${cleanModel}:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
+async function callGemini(apiKey: string, model: string, systemInstruction: string, prompt: string): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        signal: AbortSignal.timeout(4000),
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: systemInstruction }] },
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.4, maxOutputTokens: 900 },
+        }),
+      }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.candidates?.[0]?.content?.parts?.[0]?.text || null;
+  } catch {
+    return null;
+  }
+}
+
+async function callGroq(apiKey: string, systemInstruction: string, prompt: string): Promise<string | null> {
+  try {
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
+        Authorization: `Bearer ${apiKey}`,
       },
-      signal: AbortSignal.timeout(4500),
+      signal: AbortSignal.timeout(6000),
       body: JSON.stringify({
-        system_instruction: { parts: [{ text: systemInstruction }] },
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.4, maxOutputTokens: 900 },
+        model: 'llama-3.3-70b-versatile',
+        messages: [
+          { role: 'system', content: systemInstruction },
+          { role: 'user', content: prompt },
+        ],
+        temperature: 0.4,
+        max_tokens: 900,
       }),
-    }
-  );
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.choices?.[0]?.message?.content || null;
+  } catch {
+    return null;
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -65,44 +95,37 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-    if (!apiKey) {
+    const groqKey = (process.env.GROQ_API_KEY || '').trim();
+    const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+    if (!groqKey && !geminiKey) {
       return NextResponse.json(
-        { error: 'خدمة الذكاء الاصطناعي بانتظار إضافة مفتاح GEMINI_API_KEY في إعدادات Vercel.' },
+        { error: 'يرجى إضافة مفتاح GROQ_API_KEY أو GEMINI_API_KEY في إعدادات Vercel.' },
         { status: 503 }
       );
     }
 
     const systemInstruction =
       mode === 'notebook'
-        ? 'أنت مساعد دفتر المعرفة في منصة دَرْب التعليمية. حلّل النص الذي يرسله الطالب فقط، واستخرج منه الملخص أو التعريفات أو القوانين أو الأسئلة التدريبية بدقة دون اختلاق معلومات. اكتب بالعربية المبسطة.'
+        ? 'أنت مساعد دفتر المعرفة في منصة دَرْب التعليمية. حلّل النص الذي يرسله الطالب فقط، واستخرج منه الملخص أو التعريفات أو القوانين أو الأسئلة التدريبية بدقة دون اختلاق معلومات. اكتب بالعربية الفصحى المبسطة.'
         : 'أنت المدرس الذكي في منصة دَرْب لطلاب المرحلة الثانوية والشهادة السودانية. اشرح بالعربية الفصحى المبسطة وحل المسائل خطوة بخطوة مع مثال توضيحي. لا تختلق مصادر.';
 
-    const models = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.8-flash'];
-    let aiRes: Response | null = null;
-    for (const m of models) {
-      try {
-        const res = await callGemini(apiKey, m, systemInstruction, prompt);
-        aiRes = res;
-        if (res.ok) break;
-      } catch (err: unknown) { const msg = err instanceof Error ? err.message : String(err);
-        // Timeout or network error on this model, try next immediately
+    let reply: string | null = null;
+    if (groqKey) {
+      reply = await callGroq(groqKey, systemInstruction, prompt);
+    }
+    if (!reply && geminiKey) {
+      for (const m of ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.8-flash']) {
+        reply = await callGemini(geminiKey, m, systemInstruction, prompt);
+        if (reply) break;
       }
     }
 
-    if (!aiRes || !aiRes.ok) {
-      const status = aiRes ? aiRes.status : 504;
-      const errText = aiRes ? await aiRes.text() : 'انتهت مهلة الاتصال بمزود الذكاء.';
+    if (!reply) {
       return NextResponse.json(
-        { error: `تعذر الرد (${status}): ${errText.slice(0, 140)}` },
-        { status: 502 }
+        { error: 'خوادم الذكاء مشغولة حالياً. أضف GROQ_API_KEY في Vercel للاستجابة الفورية أو حاول بعد لحظات.' },
+        { status: 503 }
       );
     }
-
-    const aiJson = await aiRes.json();
-    const reply =
-      aiJson?.candidates?.[0]?.content?.parts?.[0]?.text ||
-      'لم أتمكن من صياغة إجابة واضحة، حاول إعادة صياغة سؤالك.';
 
     const { data: conv } = await supabase
       .from('ai_conversations')
@@ -121,7 +144,8 @@ export async function POST(req: NextRequest) {
       reply,
       remaining_today: Math.max(0, DAILY_FREE_LIMIT - (used + 1)),
     });
-  } catch (err: unknown) { const msg = err instanceof Error ? err.message : String(err);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: `خطأ الخادم: ${msg.slice(0, 150)}` }, { status: 500 });
   }
 }
