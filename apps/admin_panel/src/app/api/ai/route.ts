@@ -6,8 +6,9 @@ const SUPABASE_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishab
 const DAILY_FREE_LIMIT = 15;
 
 async function callGemini(apiKey: string, model: string, systemInstruction: string, prompt: string) {
+  const cleanModel = model.replace(/^models\//, '');
   return fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${cleanModel}:generateContent?key=${encodeURIComponent(apiKey)}`,
     {
       method: 'POST',
       headers: {
@@ -21,6 +22,23 @@ async function callGemini(apiKey: string, model: string, systemInstruction: stri
       }),
     }
   );
+}
+
+async function discoverFlashModel(apiKey: string): Promise<string | null> {
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
+    { headers: { 'x-goog-api-key': apiKey } }
+  );
+  if (!res.ok) return null;
+  const data = await res.json();
+  const models = (data?.models || []) as Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+  const flash = models.find(
+    (m) =>
+      m.name?.includes('flash') &&
+      Array.isArray(m.supportedGenerationMethods) &&
+      m.supportedGenerationMethods.includes('generateContent')
+  );
+  return flash?.name || null;
 }
 
 export async function POST(req: NextRequest) {
@@ -76,9 +94,12 @@ export async function POST(req: NextRequest) {
         ? 'أنت مساعد دفتر المعرفة في منصة دَرْب التعليمية. حلّل النص أو الملاحظات التي يرسلها الطالب فقط، واستخرج منها الملخص أو التعريفات أو القوانين أو الأسئلة التدريبية بدقة دون اختلاق معلومات غير موجودة في النص. اكتب بلغة عربية فصحى مبسطة وواضحة.'
         : 'أنت المدرس الذكي في منصة دَرْب التعليمية لطلاب المرحلة الثانوية والشهادة السودانية. اشرح المفاهيم بلغة عربية فصحى مبسطة، وحل المسائل العلمية والرياضية خطوة بخطوة، وقدم مثالاً توضيحياً عند الحاجة. إذا لم تكن متأكداً من معلومة أو منهج محدد فاذكر ذلك بوضوح ولا تختلق مصادر.';
 
-    let aiRes = await callGemini(apiKey, 'gemini-2.5-flash', systemInstruction, prompt);
+    let aiRes = await callGemini(apiKey, 'gemini-3.8-flash', systemInstruction, prompt);
     if (!aiRes.ok && aiRes.status === 404) {
-      aiRes = await callGemini(apiKey, 'gemini-2.0-flash', systemInstruction, prompt);
+      const discovered = await discoverFlashModel(apiKey);
+      if (discovered) {
+        aiRes = await callGemini(apiKey, discovered, systemInstruction, prompt);
+      }
     }
 
     if (!aiRes.ok) {
