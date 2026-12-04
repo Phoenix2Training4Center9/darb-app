@@ -85,7 +85,7 @@ export async function POST(req: NextRequest) {
         const res = await callGemini(apiKey, m, systemInstruction, prompt);
         aiRes = res;
         if (res.ok) break;
-      } catch {
+      } catch (err: unknown) { const msg = err instanceof Error ? err.message : String(err);
         // Timeout or network error on this model, try next immediately
       }
     }
@@ -121,7 +121,7 @@ export async function POST(req: NextRequest) {
       reply,
       remaining_today: Math.max(0, DAILY_FREE_LIMIT - (used + 1)),
     });
-  } catch {
-    return NextResponse.json({ error: 'حدث خطأ غير متوقع في الخادم.' }, { status: 500 });
+  } catch (err: unknown) { const msg = err instanceof Error ? err.message : String(err);
+    return NextResponse.json({ error: `خطأ الخادم: ${msg.slice(0, 150)}` }, { status: 500 });
   }
 }
