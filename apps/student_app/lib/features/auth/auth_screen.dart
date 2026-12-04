@@ -42,6 +42,12 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   Future<void> _submit() async {
+    final email = _emailCtrl.text.trim();
+    final pass = _passwordCtrl.text.trim();
+    if (email.isEmpty || pass.length < 6) {
+      setState(() => _error = 'يرجى إدخال بريد إلكتروني صحيح وكلمة مرور من 6 أحرف على الأقل.');
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
@@ -49,15 +55,9 @@ class _AuthScreenState extends State<AuthScreen> {
     try {
       final client = Supabase.instance.client;
       if (_isLogin) {
-        await client.auth.signInWithPassword(
-          email: _emailCtrl.text.trim(),
-          password: _passwordCtrl.text.trim(),
-        );
+        await client.auth.signInWithPassword(email: email, password: pass);
       } else {
-        final res = await client.auth.signUp(
-          email: _emailCtrl.text.trim(),
-          password: _passwordCtrl.text.trim(),
-        );
+        final res = await client.auth.signUp(email: email, password: pass);
         if (res.user != null) {
           await client.from('profiles').upsert({
             'id': res.user!.id,
@@ -69,6 +69,8 @@ class _AuthScreenState extends State<AuthScreen> {
       }
     } on AuthException catch (e) {
       setState(() => _error = e.message);
+    } on PostgrestException catch (e) {
+      setState(() => _error = 'خطأ في حفظ الملف الشخصي: ${e.message}');
     } catch (_) {
       setState(() => _error = 'تعذر الاتصال بالخادم، تأكد من الإنترنت.');
     } finally {

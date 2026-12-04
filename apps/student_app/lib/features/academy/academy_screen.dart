@@ -40,21 +40,6 @@ class _AcademyScreenState extends State<AcademyScreen> {
     }
   }
 
-  Future<void> _saveSampleLessonOffline(Map<String, dynamic> sub) async {
-    await LocalDb.saveLessonOffline(
-      id: sub['id'].toString(),
-      subjectName: sub['name_ar'] ?? 'مادة',
-      titleAr: 'ملخص تمهيدي: ${sub['name_ar']}',
-      contentMd: 'تم حفظ هذه المادة للعمل دون إنترنت.',
-      summaryMd: 'نسخة محلية محفوظة في SQLite.',
-    );
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم حفظ المادة للعمل دون إنترنت')),
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
@@ -77,27 +62,223 @@ class _AcademyScreenState extends State<AcademyScreen> {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(24),
-          child: Text('لا توجد مواد منشورة بعد. يمكن إضافتها من لوحة الإدارة.', textAlign: TextAlign.center),
+          child: Text('لا توجد مواد منشورة بعد. أضفها من لوحة الإدارة.', textAlign: TextAlign.center),
         ),
       );
     }
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: _subjects.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
-      itemBuilder: (context, i) {
-        final sub = _subjects[i] as Map<String, dynamic>;
-        return Card(
-          child: ListTile(
-            title: Text(sub['name_ar'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, color: DarbTheme.deepBlue)),
-            subtitle: Text(sub['name_en'] ?? ''),
-            trailing: IconButton(
-              icon: const Icon(Icons.download_for_offline_outlined, color: DarbTheme.primaryBlue),
-              onPressed: () => _saveSampleLessonOffline(sub),
+    return RefreshIndicator(
+      onRefresh: _loadSubjects,
+      child: ListView.separated(
+        padding: const EdgeInsets.all(16),
+        itemCount: _subjects.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 10),
+        itemBuilder: (context, i) {
+          final sub = _subjects[i] as Map<String, dynamic>;
+          return Card(
+            child: ListTile(
+              leading: const CircleAvatar(
+                backgroundColor: DarbTheme.lightBlue,
+                child: Icon(Icons.menu_book, color: DarbTheme.primaryBlue),
+              ),
+              title: Text(sub['name_ar'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, color: DarbTheme.deepBlue)),
+              subtitle: Text(sub['name_en'] ?? ''),
+              trailing: const Icon(Icons.arrow_forward_ios, size: 16, color: DarbTheme.primaryBlue),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => SubjectUnitsScreen(
+                    subjectId: sub['id'].toString(),
+                    subjectName: sub['name_ar'] ?? '',
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class SubjectUnitsScreen extends StatefulWidget {
+  final String subjectId;
+  final String subjectName;
+  const SubjectUnitsScreen({super.key, required this.subjectId, required this.subjectName});
+
+  @override
+  State<SubjectUnitsScreen> createState() => _SubjectUnitsScreenState();
+}
+
+class _SubjectUnitsScreenState extends State<SubjectUnitsScreen> {
+  List<Map<String, dynamic>> _units = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUnits();
+  }
+
+  Future<void> _loadUnits() async {
+    try {
+      final data = await Supabase.instance.client
+          .from('units')
+          .select('id, title_ar, lessons(id, title_ar, objectives_ar, content_md, summary_md, is_published)')
+          .eq('subject_id', widget.subjectId)
+          .eq('is_published', true)
+          .order('sort_order');
+      if (mounted) {
+        setState(() {
+          _units = List<Map<String, dynamic>>.from(data);
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.subjectName)),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _units.isEmpty
+              ? const Center(child: Text('لا توجد وحدات أو دروس منشورة في هذه المادة بعد.'))
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: _units.length,
+                  itemBuilder: (context, i) {
+                    final u = _units[i];
+                    final lessons = List<Map<String, dynamic>>.from(u['lessons'] ?? [])
+                        .where((l) => l['is_published'] == true)
+                        .toList();
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      child: ExpansionTile(
+                        initiallyExpanded: i == 0,
+                        title: Text(u['title_ar'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, color: DarbTheme.deepBlue)),
+                        children: lessons.isEmpty
+                            ? [const ListTile(title: Text('لا توجد دروس منشورة في هذه الوحدة بعد.'))]
+                            : lessons.map((l) {
+                                return ListTile(
+                                  leading: const Icon(Icons.article_outlined, color: DarbTheme.primaryBlue),
+                                  title: Text(l['title_ar'] ?? ''),
+                                  trailing: IconButton(
+                                    icon: const Icon(Icons.download_for_offline_outlined, color: DarbTheme.primaryBlue),
+                                    onPressed: () async {
+                                      await LocalDb.saveLessonOffline(
+                                        id: l['id'].toString(),
+                                        subjectName: widget.subjectName,
+                                        titleAr: l['title_ar'] ?? '',
+                                        contentMd: l['content_md'] ?? '',
+                                        summaryMd: l['summary_md'] ?? '',
+                                      );
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(content: Text('تم حفظ الدرس للمذاكرة دون إنترنت')),
+                                        );
+                                      }
+                                    },
+                                  ),
+                                  onTap: () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => LessonReaderScreen(
+                                        lessonId: l['id'].toString(),
+                                        subjectName: widget.subjectName,
+                                        title: l['title_ar'] ?? '',
+                                        content: l['content_md'] ?? '',
+                                        summary: l['summary_md'] ?? '',
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                      ),
+                    );
+                  },
+                ),
+    );
+  }
+}
+
+class LessonReaderScreen extends StatelessWidget {
+  final String lessonId;
+  final String subjectName;
+  final String title;
+  final String content;
+  final String summary;
+
+  const LessonReaderScreen({
+    super.key,
+    required this.lessonId,
+    required this.subjectName,
+    required this.title,
+    required this.content,
+    required this.summary,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(title),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.download_for_offline_outlined),
+            onPressed: () async {
+              await LocalDb.saveLessonOffline(
+                id: lessonId,
+                subjectName: subjectName,
+                titleAr: title,
+                contentMd: content,
+                summaryMd: summary,
+              );
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('تم حفظ الدرس في المحفوظات')),
+                );
+              }
+            },
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(18),
+        children: [
+          Text(subjectName, style: const TextStyle(color: DarbTheme.primaryBlue, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: DarbTheme.deepBlue)),
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                content.isEmpty ? 'لم يُضف نص الشرح بعد.' : content,
+                style: const TextStyle(fontSize: 15, height: 1.7),
+              ),
             ),
           ),
-        );
-      },
+          if (summary.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: DarbTheme.lightBlue,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('ملخص الدرس', style: TextStyle(fontWeight: FontWeight.bold, color: DarbTheme.deepBlue)),
+                  const SizedBox(height: 6),
+                  Text(summary, style: const TextStyle(fontSize: 14, height: 1.6)),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
