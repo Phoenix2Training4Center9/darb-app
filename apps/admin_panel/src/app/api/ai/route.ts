@@ -15,34 +15,14 @@ async function callGemini(apiKey: string, model: string, systemInstruction: stri
         'Content-Type': 'application/json',
         'x-goog-api-key': apiKey,
       },
+      signal: AbortSignal.timeout(4500),
       body: JSON.stringify({
         system_instruction: { parts: [{ text: systemInstruction }] },
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.4, maxOutputTokens: 1200 },
+        generationConfig: { temperature: 0.4, maxOutputTokens: 900 },
       }),
     }
   );
-}
-
-async function discoverModels(apiKey: string): Promise<string[]> {
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
-    { headers: { 'x-goog-api-key': apiKey } }
-  );
-  if (!res.ok) return [];
-  const data = await res.json();
-  const models = (data?.models || []) as Array<{ name?: string; supportedGenerationMethods?: string[] }>;
-  return models
-    .filter(
-      (m) =>
-        m.name &&
-        (m.name.includes('flash') || m.name.includes('pro')) &&
-        !m.name.includes('tts') &&
-        !m.name.includes('image') &&
-        Array.isArray(m.supportedGenerationMethods) &&
-        m.supportedGenerationMethods.includes('generateContent')
-    )
-    .map((m) => m.name!);
 }
 
 export async function POST(req: NextRequest) {
@@ -95,23 +75,26 @@ export async function POST(req: NextRequest) {
 
     const systemInstruction =
       mode === 'notebook'
-        ? 'أنت مساعد دفتر المعرفة في منصة دَرْب التعليمية. حلّل النص أو الملاحظات التي يرسلها الطالب فقط، واستخرج منها الملخص أو التعريفات أو القوانين أو الأسئلة التدريبية بدقة دون اختلاق معلومات غير موجودة في النص. اكتب بلغة عربية فصحى مبسطة وواضحة.'
-        : 'أنت المدرس الذكي في منصة دَرْب التعليمية لطلاب المرحلة الثانوية والشهادة السودانية. اشرح المفاهيم بلغة عربية فصحى مبسطة، وحل المسائل العلمية والرياضية خطوة بخطوة، وقدم مثالاً توضيحياً عند الحاجة. إذا لم تكن متأكداً من معلومة أو منهج محدد فاذكر ذلك بوضوح ولا تختلق مصادر.';
+        ? 'أنت مساعد دفتر المعرفة في منصة دَرْب التعليمية. حلّل النص الذي يرسله الطالب فقط، واستخرج منه الملخص أو التعريفات أو القوانين أو الأسئلة التدريبية بدقة دون اختلاق معلومات. اكتب بالعربية المبسطة.'
+        : 'أنت المدرس الذكي في منصة دَرْب لطلاب المرحلة الثانوية والشهادة السودانية. اشرح بالعربية الفصحى المبسطة وحل المسائل خطوة بخطوة مع مثال توضيحي. لا تختلق مصادر.';
 
-    let aiRes = await callGemini(apiKey, 'gemini-3.8-flash', systemInstruction, prompt);
-    if (!aiRes.ok) {
-      const candidates = await discoverModels(apiKey);
-      for (const m of candidates.slice(0, 5)) {
-        if (m.includes('gemini-3.8-flash')) continue;
-        aiRes = await callGemini(apiKey, m, systemInstruction, prompt);
-        if (aiRes.ok) break;
+    const models = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.8-flash'];
+    let aiRes: Response | null = null;
+    for (const m of models) {
+      try {
+        const res = await callGemini(apiKey, m, systemInstruction, prompt);
+        aiRes = res;
+        if (res.ok) break;
+      } catch {
+        // Timeout or network error on this model, try next immediately
       }
     }
 
-    if (!aiRes.ok) {
-      const errText = await aiRes.text();
+    if (!aiRes || !aiRes.ok) {
+      const status = aiRes ? aiRes.status : 504;
+      const errText = aiRes ? await aiRes.text() : 'انتهت مهلة الاتصال بمزود الذكاء.';
       return NextResponse.json(
-        { error: `خطأ من مزود الذكاء (${aiRes.status}): ${errText.slice(0, 180)}` },
+        { error: `تعذر الرد (${status}): ${errText.slice(0, 140)}` },
         { status: 502 }
       );
     }
