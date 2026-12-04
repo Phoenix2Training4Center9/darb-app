@@ -12,7 +12,7 @@ class AcademyScreen extends StatefulWidget {
 }
 
 class _AcademyScreenState extends State<AcademyScreen> {
-  List<dynamic> _subjects = [];
+  List<Map<String, dynamic>> _subjects = [];
   bool _loading = true;
   String? _error;
 
@@ -30,15 +30,22 @@ class _AcademyScreenState extends State<AcademyScreen> {
     try {
       final data = await Supabase.instance.client
           .from('subjects')
-          .select('id, name_ar, name_en, sort_order, academic_tracks(name_ar)')
+          .select('id, name_ar, name_en, sort_order, academic_tracks(slug, name_ar)')
           .eq('is_published', true)
           .order('sort_order');
-      setState(() => _subjects = data);
+      setState(() => _subjects = List<Map<String, dynamic>>.from(data));
     } catch (_) {
       setState(() => _error = 'تعذر جلب المواد من الخادم. يمكنك مراجعة الدروس المحفوظة في تبويب المحفوظات.');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  List<Map<String, dynamic>> _bySlug(String slug) {
+    return _subjects.where((s) {
+      final tr = s['academic_tracks'] as Map<String, dynamic>?;
+      return tr?['slug'] == slug;
+    }).toList();
   }
 
   @override
@@ -59,43 +66,52 @@ class _AcademyScreenState extends State<AcademyScreen> {
         ),
       );
     }
-    if (_subjects.isEmpty) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text('لا توجد مواد منشورة بعد. أضفها من لوحة الإدارة.', textAlign: TextAlign.center),
-        ),
-      );
-    }
+
+    final sections = [
+      {'slug': 'grade-12-core', 'title': 'المواد الأساسية', 'icon': Icons.star_outline},
+      {'slug': 'grade-12-scientific', 'title': 'المساق العلمي', 'icon': Icons.science_outlined},
+      {'slug': 'grade-12-literary', 'title': 'المساق الأدبي', 'icon': Icons.history_edu_outlined},
+    ];
+
     return RefreshIndicator(
       onRefresh: _loadSubjects,
-      child: ListView.separated(
+      child: ListView(
         padding: const EdgeInsets.all(16),
-        itemCount: _subjects.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 10),
-        itemBuilder: (context, i) {
-          final sub = _subjects[i] as Map<String, dynamic>;
-          final track = sub['academic_tracks'] as Map<String, dynamic>?;
+        children: sections.map((sec) {
+          final items = _bySlug(sec['slug'] as String);
           return Card(
-            child: ListTile(
-              leading: const CircleAvatar(
+            margin: const EdgeInsets.only(bottom: 12),
+            child: ExpansionTile(
+              initiallyExpanded: sec['slug'] == 'grade-12-core',
+              leading: CircleAvatar(
                 backgroundColor: DarbTheme.lightBlue,
-                child: Icon(Icons.menu_book, color: DarbTheme.primaryBlue),
+                child: Icon(sec['icon'] as IconData, color: DarbTheme.primaryBlue),
               ),
-              title: Text(sub['name_ar'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, color: DarbTheme.deepBlue)),
-              subtitle: Text(track?['name_ar'] ?? sub['name_en'] ?? ''),
-              trailing: const Icon(Icons.arrow_forward_ios, size: 16, color: DarbTheme.primaryBlue),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => SubjectUnitsScreen(
-                    subjectId: sub['id'].toString(),
-                    subjectName: sub['name_ar'] ?? '',
-                  ),
-                ),
+              title: Text(
+                sec['title'] as String,
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: DarbTheme.deepBlue),
               ),
+              subtitle: Text('${items.length} مواد'),
+              children: items.isEmpty
+                  ? [const ListTile(title: Text('لا توجد مواد في هذا القسم بعد.'))]
+                  : items.map((sub) {
+                      return ListTile(
+                        leading: const Icon(Icons.menu_book_outlined, color: DarbTheme.primaryBlue),
+                        title: Text(sub['name_ar'] ?? '', style: const TextStyle(fontWeight: FontWeight.w600)),
+                        trailing: const Icon(Icons.arrow_forward_ios, size: 15, color: DarbTheme.primaryBlue),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => SubjectUnitsScreen(
+                              subjectId: sub['id'].toString(),
+                              subjectName: sub['name_ar'] ?? '',
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
             ),
           );
-        },
+        }).toList(),
       ),
     );
   }
