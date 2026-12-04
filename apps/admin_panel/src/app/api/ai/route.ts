@@ -12,7 +12,7 @@ async function callGemini(apiKey: string, model: string, systemInstruction: stri
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(3500),
         body: JSON.stringify({
           system_instruction: { parts: [{ text: systemInstruction }] },
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
@@ -28,7 +28,7 @@ async function callGemini(apiKey: string, model: string, systemInstruction: stri
   }
 }
 
-async function callGroq(apiKey: string, systemInstruction: string, prompt: string): Promise<string | null> {
+async function callGroq(apiKey: string, model: string, systemInstruction: string, prompt: string): Promise<{ text: string | null; err: string }> {
   try {
     const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
@@ -38,7 +38,7 @@ async function callGroq(apiKey: string, systemInstruction: string, prompt: strin
       },
       signal: AbortSignal.timeout(6000),
       body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
+        model,
         messages: [
           { role: 'system', content: systemInstruction },
           { role: 'user', content: prompt },
@@ -47,11 +47,14 @@ async function callGroq(apiKey: string, systemInstruction: string, prompt: strin
         max_tokens: 900,
       }),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      const txt = await res.text();
+      return { text: null, err: `${res.status}: ${txt.slice(0, 120)}` };
+    }
     const data = await res.json();
-    return data?.choices?.[0]?.message?.content || null;
-  } catch {
-    return null;
+    return { text: data?.choices?.[0]?.message?.content || null, err: '' };
+  } catch (e: unknown) {
+    return { text: null, err: e instanceof Error ? e.message : String(e) };
   }
 }
 
@@ -106,12 +109,17 @@ export async function POST(req: NextRequest) {
 
     const systemInstruction =
       mode === 'notebook'
-        ? 'أنت مساعد دفتر المعرفة في منصة دَرْب التعليمية. حلّل النص الذي يرسله الطالب فقط، واستخرج منه الملخص أو التعريفات أو القوانين أو الأسئلة التدريبية بدقة دون اختلاق معلومات. اكتب بالعربية الفصحى المبسطة.'
+        ? 'أنت مساعد دفتر المعرفة في منصة دَرْب التعليمية. حلّل النص الذي يرسله الطالب فقط، واستخرج منها الملخص أو التعريفات أو القوانين أو الأسئلة التدريبية بدقة دون اختلاق معلومات. اكتب بالعربية الفصحى المبسطة.'
         : 'أنت المدرس الذكي في منصة دَرْب لطلاب المرحلة الثانوية والشهادة السودانية. اشرح بالعربية الفصحى المبسطة وحل المسائل خطوة بخطوة مع مثال توضيحي. لا تختلق مصادر.';
 
     let reply: string | null = null;
+    let lastErr = '';
     if (groqKey) {
-      reply = await callGroq(groqKey, systemInstruction, prompt);
+      for (const gm of ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant']) {
+        const g = await callGroq(groqKey, gm, systemInstruction, prompt);
+        if (g.text) { reply = g.text; break; }
+        lastErr = g.err;
+      }
     }
     if (!reply && geminiKey) {
       for (const m of ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.8-flash']) {
@@ -122,7 +130,7 @@ export async function POST(req: NextRequest) {
 
     if (!reply) {
       return NextResponse.json(
-        { error: 'خوادم الذكاء مشغولة حالياً. أضف GROQ_API_KEY في Vercel للاستجابة الفورية أو حاول بعد لحظات.' },
+        { error: `تعذر الرد (${lastErr || 'تأكد من صحة مفتاح Groq في Vercel'})` },
         { status: 503 }
       );
     }
