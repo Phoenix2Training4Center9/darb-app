@@ -16,6 +16,30 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _isLogin = true;
   bool _loading = false;
   String? _error;
+  List<Map<String, dynamic>> _tracks = [];
+  String? _selectedTrackId;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTracks();
+  }
+
+  Future<void> _loadTracks() async {
+    try {
+      final data = await Supabase.instance.client
+          .from('academic_tracks')
+          .select('id, name_ar, grade_level')
+          .eq('is_active', true)
+          .order('grade_level');
+      if (mounted) {
+        setState(() {
+          _tracks = List<Map<String, dynamic>>.from(data);
+          if (_tracks.isNotEmpty) _selectedTrackId = _tracks.first['id'].toString();
+        });
+      }
+    } catch (_) {}
+  }
 
   Future<void> _submit() async {
     setState(() {
@@ -39,12 +63,13 @@ class _AuthScreenState extends State<AuthScreen> {
             'id': res.user!.id,
             'full_name': _nameCtrl.text.trim().isEmpty ? 'طالب دَرْب' : _nameCtrl.text.trim(),
             'role': 'student',
+            if (_selectedTrackId != null) 'academic_track_id': _selectedTrackId,
           });
         }
       }
     } on AuthException catch (e) {
       setState(() => _error = e.message);
-    } catch (e) {
+    } catch (_) {
       setState(() => _error = 'تعذر الاتصال بالخادم، تأكد من الإنترنت.');
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -83,6 +108,20 @@ class _AuthScreenState extends State<AuthScreen> {
                         decoration: const InputDecoration(labelText: 'الاسم الكامل', border: OutlineInputBorder()),
                       ),
                       const SizedBox(height: 12),
+                      if (_tracks.isNotEmpty) ...[
+                        DropdownButtonFormField<String>(
+                          value: _selectedTrackId,
+                          decoration: const InputDecoration(labelText: 'الصف / المساق', border: OutlineInputBorder()),
+                          items: _tracks.map((t) {
+                            return DropdownMenuItem<String>(
+                              value: t['id'].toString(),
+                              child: Text(t['name_ar'] ?? ''),
+                            );
+                          }).toList(),
+                          onChanged: (v) => setState(() => _selectedTrackId = v),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
                     ],
                     TextField(
                       controller: _emailCtrl,

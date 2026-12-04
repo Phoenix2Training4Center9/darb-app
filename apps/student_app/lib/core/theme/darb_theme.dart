@@ -22,13 +22,5 @@ class DarbTheme {
           elevation: 0,
           centerTitle: false,
         ),
-        cardTheme: CardTheme(
-          color: Colors.white,
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: Color(0xFFDCEAF7)),
-          ),
-        ),
       );
 }
