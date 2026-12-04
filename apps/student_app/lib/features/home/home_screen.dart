@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/offline/local_db.dart';
 import '../../core/theme/darb_theme.dart';
 import '../academy/academy_screen.dart';
+import '../ai_tutor/ai_tutor_screen.dart';
 import '../exams/exam_screen.dart';
 import '../flashcards/flashcards_screen.dart';
 
@@ -127,7 +128,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _buildDashboard(),
       const AcademyScreen(),
       const ExamScreen(),
-      const FlashcardsScreen(),
+      const AiTutorScreen(),
       _buildOfflinePage(),
     ];
 
@@ -150,7 +151,7 @@ class _HomeScreenState extends State<HomeScreen> {
           NavigationDestination(icon: Icon(Icons.home_outlined), label: 'الرئيسية'),
           NavigationDestination(icon: Icon(Icons.menu_book_outlined), label: 'الأكاديمية'),
           NavigationDestination(icon: Icon(Icons.quiz_outlined), label: 'الاختبارات'),
-          NavigationDestination(icon: Icon(Icons.style_outlined), label: 'البطاقات'),
+          NavigationDestination(icon: Icon(Icons.smart_toy_outlined), label: 'المساعد'),
           NavigationDestination(icon: Icon(Icons.offline_pin_outlined), label: 'المحفوظات'),
         ],
       ),
@@ -237,17 +238,24 @@ class _HomeScreenState extends State<HomeScreen> {
                   leading: const Icon(Icons.style_outlined, color: DarbTheme.primaryBlue),
                   title: const Text('البطاقات'),
                   subtitle: const Text('مراجعة متباعدة'),
-                  onTap: () => setState(() => _tabIndex = 3),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => Scaffold(
+                        appBar: AppBar(title: const Text('البطاقات التعليمية')),
+                        body: const FlashcardsScreen(),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
             Expanded(
               child: Card(
                 child: ListTile(
-                  leading: const Icon(Icons.quiz_outlined, color: DarbTheme.primaryBlue),
-                  title: const Text('الاختبارات'),
-                  subtitle: const Text('تصحيح فوري'),
-                  onTap: () => setState(() => _tabIndex = 2),
+                  leading: const Icon(Icons.smart_toy_outlined, color: DarbTheme.primaryBlue),
+                  title: const Text('المدرس الذكي'),
+                  subtitle: const Text('شرح وتلخيص'),
+                  onTap: () => setState(() => _tabIndex = 3),
                 ),
               ),
             ),
