@@ -32,14 +32,9 @@ jobs:
             flutter create /tmp/darb_android --platforms=android --org com.darb.edu --project-name darb_student
             cp -r /tmp/darb_android/android ./android
           fi
-          if [ -f "assets/darb_icon.png" ]; then
+          if [ -d "assets/android_icons" ]; then
             rm -rf android/app/src/main/res/mipmap-anydpi-v26
-            for spec in "mdpi:48" "hdpi:72" "xhdpi:96" "xxhdpi:144" "xxxhdpi:192"; do
-              dir="android/app/src/main/res/mipmap-${spec%%:*}"
-              sz="${spec##*:}"
-              mkdir -p "$dir"
-              convert assets/darb_icon.png -resize "${sz}x${sz}" "$dir/ic_launcher.png"
-            done
+            cp -r assets/android_icons/mipmap-* android/app/src/main/res/
           fi
           sed -i 's/android:label="darb_student"/android:label="دَرْب | DARB"/' android/app/src/main/AndroidManifest.xml
 
