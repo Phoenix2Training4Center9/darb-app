@@ -39,6 +39,12 @@ export default function AdminPage() {
   const [newLessonContent, setNewLessonContent] = useState('');
   const [newLessonSummary, setNewLessonSummary] = useState('');
 
+  // PDF upload state
+  const [pdfLessonId, setPdfLessonId] = useState('');
+  const [pdfTitle, setPdfTitle] = useState('');
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
+  const [uploadingPdf, setUploadingPdf] = useState(false);
+
   const [qSubject, setQSubject] = useState('');
   const [qStem, setQStem] = useState('');
   const [qOptA, setQOptA] = useState('');
@@ -70,7 +76,10 @@ export default function AdminPage() {
       setUnits(un.data);
       if (un.data.length && !newLessonUnit) setNewLessonUnit(un.data[0].id);
     }
-    if (ls.data) setLessons(ls.data);
+    if (ls.data) {
+      setLessons(ls.data);
+      if (ls.data.length && !pdfLessonId) setPdfLessonId(ls.data[0].id);
+    }
     if (pr.data) setStudents(pr.data);
     if (typeof qs.count === 'number') setQCount(qs.count);
   }
@@ -117,7 +126,11 @@ export default function AdminPage() {
 
   function flash(msg: string) {
     setStatusMsg(msg);
-    setTimeout(() => setStatusMsg(''), 3000);
+    setTimeout(() => setStatusMsg(''), 3500);
+  }
+
+  function trackName(trackId: string) {
+    return tracks.find(t => t.id === trackId)?.name_ar || '';
   }
 
   async function updateExamDate(trackId: string, examDate: string) {
@@ -176,6 +189,38 @@ export default function AdminPage() {
     setNewLessonSummary('');
     flash('تم نشر الدرس في التطبيق!');
     loadAllData();
+  }
+
+  async function uploadPdfResource(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pdfLessonId || !pdfFile) { flash('اختر الدرس وملف PDF أولاً'); return; }
+    setUploadingPdf(true);
+    try {
+      const safeName = `${Date.now()}.pdf`;
+      const path = `lessons/${pdfLessonId}/${safeName}`;
+      const { error: upErr } = await supabase.storage
+        .from('darb-materials')
+        .upload(path, pdfFile, { contentType: 'application/pdf', upsert: false });
+      if (upErr) { flash('خطأ في الرفع: ' + upErr.message); setUploadingPdf(false); return; }
+
+      const { data: pub } = supabase.storage.from('darb-materials').getPublicUrl(path);
+      const { error: dbErr } = await supabase.from('lesson_resources').insert({
+        lesson_id: pdfLessonId,
+        resource_type: 'pdf',
+        title_ar: pdfTitle.trim() || pdfFile.name,
+        storage_path: path,
+        external_url: pub.publicUrl,
+        file_size_bytes: pdfFile.size,
+        is_downloadable: true,
+      });
+      if (dbErr) { flash('خطأ في الحفظ: ' + dbErr.message); setUploadingPdf(false); return; }
+
+      setPdfTitle('');
+      setPdfFile(null);
+      flash('تم رفع ملف PDF وربطه بالدرس بنجاح!');
+    } finally {
+      setUploadingPdf(false);
+    }
   }
 
   async function addQuestion(e: React.FormEvent) {
@@ -256,7 +301,7 @@ export default function AdminPage() {
         <div className="tabs">
           <button className={`tab-btn ${tab === 'dashboard' ? 'active' : ''}`} onClick={() => setTab('dashboard')}>لوحة القيادة</button>
           <button className={`tab-btn ${tab === 'tracks' ? 'active' : ''}`} onClick={() => setTab('tracks')}>الصفوف وموعد الامتحان</button>
-          <button className={`tab-btn ${tab === 'content' ? 'active' : ''}`} onClick={() => setTab('content')}>المواد والوحدات والدروس</button>
+          <button className={`tab-btn ${tab === 'content' ? 'active' : ''}`} onClick={() => setTab('content')}>المواد والوحدات والدروس وPDF</button>
           <button className={`tab-btn ${tab === 'questions' ? 'active' : ''}`} onClick={() => setTab('questions')}>بنك الأسئلة</button>
           <button className={`tab-btn ${tab === 'students' ? 'active' : ''}`} onClick={() => setTab('students')}>الطلاب</button>
         </div>
@@ -299,8 +344,8 @@ export default function AdminPage() {
                 <select value={newSubTrack} onChange={e => setNewSubTrack(e.target.value)}>
                   {tracks.map(t => <option key={t.id} value={t.id}>{t.name_ar}</option>)}
                 </select>
-                <input className="input" placeholder="اسم المادة بالعربية (مثلاً: الفيزياء)" value={newSubAr} onChange={e => setNewSubAr(e.target.value)} required />
-                <input className="input" placeholder="اسم المادة بالإنجليزية (Physics)" value={newSubEn} onChange={e => setNewSubEn(e.target.value)} />
+                <input className="input" placeholder="اسم المادة بالعربية" value={newSubAr} onChange={e => setNewSubAr(e.target.value)} required />
+                <input className="input" placeholder="اسم المادة بالإنجليزية" value={newSubEn} onChange={e => setNewSubEn(e.target.value)} />
                 <button type="submit" className="btn-primary">حفظ ونشر المادة</button>
               </form>
             </div>
@@ -309,23 +354,37 @@ export default function AdminPage() {
               <h2 style={{ fontSize: 16, marginBottom: 10, color: 'var(--deep)' }}>2. إضافة وحدة دراسية</h2>
               <form onSubmit={addUnit}>
                 <select value={newUnitSub} onChange={e => setNewUnitSub(e.target.value)}>
-                  {subjects.map(s => <option key={s.id} value={s.id}>{s.name_ar}</option>)}
+                  {subjects.map(s => <option key={s.id} value={s.id}>{s.name_ar} ({trackName(s.track_id)})</option>)}
                 </select>
-                <input className="input" placeholder="عنوان الوحدة (مثلاً: الوحدة الأولى: الحركة)" value={newUnitTitle} onChange={e => setNewUnitTitle(e.target.value)} required />
+                <input className="input" placeholder="عنوان الوحدة (مثلاً: الوحدة الأولى)" value={newUnitTitle} onChange={e => setNewUnitTitle(e.target.value)} required />
                 <button type="submit" className="btn-primary">إضافة الوحدة</button>
               </form>
             </div>
 
-            <div className="card" style={{ gridColumn: '1 / -1' }}>
+            <div className="card">
               <h2 style={{ fontSize: 16, marginBottom: 10, color: 'var(--deep)' }}>3. إضافة درس جديد</h2>
               <form onSubmit={addLesson}>
                 <select value={newLessonUnit} onChange={e => setNewLessonUnit(e.target.value)}>
                   {units.map(u => <option key={u.id} value={u.id}>{u.title_ar}</option>)}
                 </select>
                 <input className="input" placeholder="عنوان الدرس" value={newLessonTitle} onChange={e => setNewLessonTitle(e.target.value)} required />
-                <textarea rows={4} placeholder="شرح الدرس..." value={newLessonContent} onChange={e => setNewLessonContent(e.target.value)} />
+                <textarea rows={3} placeholder="شرح الدرس..." value={newLessonContent} onChange={e => setNewLessonContent(e.target.value)} />
                 <textarea rows={2} placeholder="ملخص الدرس السريع..." value={newLessonSummary} onChange={e => setNewLessonSummary(e.target.value)} />
                 <button type="submit" className="btn-primary">نشر الدرس في التطبيق</button>
+              </form>
+            </div>
+
+            <div className="card">
+              <h2 style={{ fontSize: 16, marginBottom: 10, color: 'var(--deep)' }}>4. رفع ملف PDF / مذكرة لدرس</h2>
+              <form onSubmit={uploadPdfResource}>
+                <select value={pdfLessonId} onChange={e => setPdfLessonId(e.target.value)}>
+                  {lessons.map(l => <option key={l.id} value={l.id}>{l.title_ar}</option>)}
+                </select>
+                <input className="input" placeholder="عنوان الملف (مثلاً: مذكرة الباب الأول)" value={pdfTitle} onChange={e => setPdfTitle(e.target.value)} />
+                <input className="input" type="file" accept="application/pdf" onChange={e => setPdfFile(e.target.files?.[0] || null)} required />
+                <button type="submit" className="btn-primary" disabled={uploadingPdf}>
+                  {uploadingPdf ? 'جاري الرفع...' : 'رفع ملف PDF للدرس'}
+                </button>
               </form>
             </div>
           </div>
@@ -336,7 +395,7 @@ export default function AdminPage() {
             <h2 style={{ fontSize: 16, marginBottom: 10, color: 'var(--deep)' }}>إضافة سؤال اختيار من متعدد (مع حماية مفتاح الإجابة)</h2>
             <form onSubmit={addQuestion}>
               <select value={qSubject} onChange={e => setQSubject(e.target.value)}>
-                {subjects.map(s => <option key={s.id} value={s.id}>{s.name_ar}</option>)}
+                {subjects.map(s => <option key={s.id} value={s.id}>{s.name_ar} ({trackName(s.track_id)})</option>)}
               </select>
               <textarea rows={2} placeholder="نص السؤال..." value={qStem} onChange={e => setQStem(e.target.value)} required />
               <div className="grid-2">

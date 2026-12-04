@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/offline/local_db.dart';
 import '../../core/theme/darb_theme.dart';
 
@@ -29,7 +30,7 @@ class _AcademyScreenState extends State<AcademyScreen> {
     try {
       final data = await Supabase.instance.client
           .from('subjects')
-          .select('id, name_ar, name_en, sort_order')
+          .select('id, name_ar, name_en, sort_order, academic_tracks(name_ar)')
           .eq('is_published', true)
           .order('sort_order');
       setState(() => _subjects = data);
@@ -74,6 +75,7 @@ class _AcademyScreenState extends State<AcademyScreen> {
         separatorBuilder: (_, __) => const SizedBox(height: 10),
         itemBuilder: (context, i) {
           final sub = _subjects[i] as Map<String, dynamic>;
+          final track = sub['academic_tracks'] as Map<String, dynamic>?;
           return Card(
             child: ListTile(
               leading: const CircleAvatar(
@@ -81,7 +83,7 @@ class _AcademyScreenState extends State<AcademyScreen> {
                 child: Icon(Icons.menu_book, color: DarbTheme.primaryBlue),
               ),
               title: Text(sub['name_ar'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, color: DarbTheme.deepBlue)),
-              subtitle: Text(sub['name_en'] ?? ''),
+              subtitle: Text(track?['name_ar'] ?? sub['name_en'] ?? ''),
               trailing: const Icon(Icons.arrow_forward_ios, size: 16, color: DarbTheme.primaryBlue),
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute(
@@ -122,7 +124,7 @@ class _SubjectUnitsScreenState extends State<SubjectUnitsScreen> {
     try {
       final data = await Supabase.instance.client
           .from('units')
-          .select('id, title_ar, lessons(id, title_ar, objectives_ar, content_md, summary_md, is_published)')
+          .select('id, title_ar, lessons(id, title_ar, content_md, summary_md, is_published, lesson_resources(id, title_ar, resource_type, external_url))')
           .eq('subject_id', widget.subjectId)
           .eq('is_published', true)
           .order('sort_order');
@@ -161,9 +163,11 @@ class _SubjectUnitsScreenState extends State<SubjectUnitsScreen> {
                         children: lessons.isEmpty
                             ? [const ListTile(title: Text('لا توجد دروس منشورة في هذه الوحدة بعد.'))]
                             : lessons.map((l) {
+                                final resources = List<Map<String, dynamic>>.from(l['lesson_resources'] ?? []);
                                 return ListTile(
                                   leading: const Icon(Icons.article_outlined, color: DarbTheme.primaryBlue),
                                   title: Text(l['title_ar'] ?? ''),
+                                  subtitle: resources.isNotEmpty ? Text('${resources.length} مرفق PDF') : null,
                                   trailing: IconButton(
                                     icon: const Icon(Icons.download_for_offline_outlined, color: DarbTheme.primaryBlue),
                                     onPressed: () async {
@@ -189,6 +193,7 @@ class _SubjectUnitsScreenState extends State<SubjectUnitsScreen> {
                                         title: l['title_ar'] ?? '',
                                         content: l['content_md'] ?? '',
                                         summary: l['summary_md'] ?? '',
+                                        resources: resources,
                                       ),
                                     ),
                                   ),
@@ -208,6 +213,7 @@ class LessonReaderScreen extends StatelessWidget {
   final String title;
   final String content;
   final String summary;
+  final List<Map<String, dynamic>> resources;
 
   const LessonReaderScreen({
     super.key,
@@ -216,6 +222,7 @@ class LessonReaderScreen extends StatelessWidget {
     required this.title,
     required this.content,
     required this.summary,
+    this.resources = const [],
   });
 
   @override
@@ -276,6 +283,24 @@ class LessonReaderScreen extends StatelessWidget {
                 ],
               ),
             ),
+          ],
+          if (resources.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            const Text('المرفقات وملفات PDF', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: DarbTheme.deepBlue)),
+            const SizedBox(height: 8),
+            ...resources.map((r) => Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.picture_as_pdf, color: Colors.red),
+                    title: Text(r['title_ar'] ?? 'ملف PDF'),
+                    trailing: const Icon(Icons.open_in_new, color: DarbTheme.primaryBlue),
+                    onTap: () async {
+                      final url = r['external_url']?.toString() ?? '';
+                      if (url.isNotEmpty) {
+                        await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+                      }
+                    },
+                  ),
+                )),
           ],
         ],
       ),
