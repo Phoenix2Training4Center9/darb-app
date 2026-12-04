@@ -5,6 +5,7 @@ import '../../core/offline/local_db.dart';
 import '../../core/theme/darb_theme.dart';
 import '../academy/academy_screen.dart';
 import '../exams/exam_screen.dart';
+import '../flashcards/flashcards_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final VoidCallback onToggleLocale;
@@ -21,11 +22,14 @@ class _HomeScreenState extends State<HomeScreen> {
   int? _daysToExam;
   List<Map<String, dynamic>> _cachedLessons = [];
   List<Map<String, dynamic>> _pendingSync = [];
+  List<Map<String, dynamic>> _tasks = [];
+  final _taskCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _loadProfile();
+    _loadTasks();
     _loadOffline();
   }
 
@@ -51,6 +55,38 @@ class _HomeScreenState extends State<HomeScreen> {
           _daysToExam = days;
         });
       }
+    } catch (_) {}
+  }
+
+  Future<void> _loadTasks() async {
+    final uid = Supabase.instance.client.auth.currentUser?.id;
+    if (uid == null) return;
+    try {
+      final data = await Supabase.instance.client
+          .from('study_tasks')
+          .select('id, title, is_completed')
+          .eq('student_id', uid)
+          .order('created_at', ascending: false);
+      if (mounted) setState(() => _tasks = List<Map<String, dynamic>>.from(data));
+    } catch (_) {}
+  }
+
+  Future<void> _addTask() async {
+    final title = _taskCtrl.text.trim();
+    final uid = Supabase.instance.client.auth.currentUser?.id;
+    if (title.isEmpty || uid == null) return;
+    _taskCtrl.clear();
+    try {
+      await Supabase.instance.client.from('study_tasks').insert({'student_id': uid, 'title': title});
+      _loadTasks();
+    } catch (_) {}
+  }
+
+  Future<void> _toggleTask(Map<String, dynamic> t) async {
+    final next = !(t['is_completed'] == true);
+    try {
+      await Supabase.instance.client.from('study_tasks').update({'is_completed': next}).eq('id', t['id']);
+      _loadTasks();
     } catch (_) {}
   }
 
@@ -91,6 +127,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _buildDashboard(),
       const AcademyScreen(),
       const ExamScreen(),
+      const FlashcardsScreen(),
       _buildOfflinePage(),
     ];
 
@@ -99,10 +136,7 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text('دَرْب | DARB', style: TextStyle(fontWeight: FontWeight.bold)),
         actions: [
           IconButton(icon: const Icon(Icons.language), onPressed: widget.onToggleLocale),
-          IconButton(
-            icon: const Icon(Icons.logout),
-            onPressed: () => Supabase.instance.client.auth.signOut(),
-          ),
+          IconButton(icon: const Icon(Icons.logout), onPressed: () => Supabase.instance.client.auth.signOut()),
         ],
       ),
       body: pages[_tabIndex],
@@ -110,12 +144,13 @@ class _HomeScreenState extends State<HomeScreen> {
         selectedIndex: _tabIndex,
         onDestinationSelected: (i) {
           setState(() => _tabIndex = i);
-          if (i == 3) _loadOffline();
+          if (i == 4) _loadOffline();
         },
         destinations: const [
           NavigationDestination(icon: Icon(Icons.home_outlined), label: 'الرئيسية'),
           NavigationDestination(icon: Icon(Icons.menu_book_outlined), label: 'الأكاديمية'),
           NavigationDestination(icon: Icon(Icons.quiz_outlined), label: 'الاختبارات'),
+          NavigationDestination(icon: Icon(Icons.style_outlined), label: 'البطاقات'),
           NavigationDestination(icon: Icon(Icons.offline_pin_outlined), label: 'المحفوظات'),
         ],
       ),
@@ -149,38 +184,74 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('مهام المذاكرة اليومية', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: DarbTheme.deepBlue)),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _taskCtrl,
+                        decoration: const InputDecoration(hintText: 'أضف مهمة مذاكرة...', isDense: true, border: OutlineInputBorder()),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: DarbTheme.primaryBlue),
+                      onPressed: _addTask,
+                      child: const Text('إضافة'),
+                    ),
+                  ],
+                ),
+                if (_tasks.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  ..._tasks.take(5).map((t) => CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        value: t['is_completed'] == true,
+                        title: Text(
+                          t['title'] ?? '',
+                          style: TextStyle(
+                            decoration: t['is_completed'] == true ? TextDecoration.lineThrough : null,
+                          ),
+                        ),
+                        onChanged: (_) => _toggleTask(t),
+                      )),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
         Row(
           children: [
             Expanded(
               child: Card(
                 child: ListTile(
-                  leading: const Icon(Icons.offline_pin, color: DarbTheme.primaryBlue),
-                  title: Text('${_cachedLessons.length}'),
-                  subtitle: const Text('دروس Offline'),
+                  leading: const Icon(Icons.style_outlined, color: DarbTheme.primaryBlue),
+                  title: const Text('البطاقات'),
+                  subtitle: const Text('مراجعة متباعدة'),
+                  onTap: () => setState(() => _tabIndex = 3),
                 ),
               ),
             ),
             Expanded(
               child: Card(
                 child: ListTile(
-                  leading: const Icon(Icons.sync, color: DarbTheme.primaryBlue),
-                  title: Text('${_pendingSync.length}'),
-                  subtitle: const Text('معلق للمزامنة'),
+                  leading: const Icon(Icons.quiz_outlined, color: DarbTheme.primaryBlue),
+                  title: const Text('الاختبارات'),
+                  subtitle: const Text('تصحيح فوري'),
+                  onTap: () => setState(() => _tabIndex = 2),
                 ),
               ),
             ),
           ],
-        ),
-        const SizedBox(height: 12),
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.quiz_outlined, color: DarbTheme.primaryBlue),
-            title: const Text('محاكي الامتحانات وبنك الأسئلة'),
-            subtitle: const Text('اختبر مستواك بتصحيح فوري على الخادم'),
-            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-            onTap: () => setState(() => _tabIndex = 2),
-          ),
         ),
       ],
     );
