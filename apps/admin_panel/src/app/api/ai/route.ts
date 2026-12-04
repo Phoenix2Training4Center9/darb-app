@@ -24,21 +24,25 @@ async function callGemini(apiKey: string, model: string, systemInstruction: stri
   );
 }
 
-async function discoverFlashModel(apiKey: string): Promise<string | null> {
+async function discoverModels(apiKey: string): Promise<string[]> {
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
     { headers: { 'x-goog-api-key': apiKey } }
   );
-  if (!res.ok) return null;
+  if (!res.ok) return [];
   const data = await res.json();
   const models = (data?.models || []) as Array<{ name?: string; supportedGenerationMethods?: string[] }>;
-  const flash = models.find(
-    (m) =>
-      m.name?.includes('flash') &&
-      Array.isArray(m.supportedGenerationMethods) &&
-      m.supportedGenerationMethods.includes('generateContent')
-  );
-  return flash?.name || null;
+  return models
+    .filter(
+      (m) =>
+        m.name &&
+        (m.name.includes('flash') || m.name.includes('pro')) &&
+        !m.name.includes('tts') &&
+        !m.name.includes('image') &&
+        Array.isArray(m.supportedGenerationMethods) &&
+        m.supportedGenerationMethods.includes('generateContent')
+    )
+    .map((m) => m.name!);
 }
 
 export async function POST(req: NextRequest) {
@@ -95,10 +99,12 @@ export async function POST(req: NextRequest) {
         : 'أنت المدرس الذكي في منصة دَرْب التعليمية لطلاب المرحلة الثانوية والشهادة السودانية. اشرح المفاهيم بلغة عربية فصحى مبسطة، وحل المسائل العلمية والرياضية خطوة بخطوة، وقدم مثالاً توضيحياً عند الحاجة. إذا لم تكن متأكداً من معلومة أو منهج محدد فاذكر ذلك بوضوح ولا تختلق مصادر.';
 
     let aiRes = await callGemini(apiKey, 'gemini-3.8-flash', systemInstruction, prompt);
-    if (!aiRes.ok && aiRes.status === 404) {
-      const discovered = await discoverFlashModel(apiKey);
-      if (discovered) {
-        aiRes = await callGemini(apiKey, discovered, systemInstruction, prompt);
+    if (!aiRes.ok) {
+      const candidates = await discoverModels(apiKey);
+      for (const m of candidates.slice(0, 5)) {
+        if (m.includes('gemini-3.8-flash')) continue;
+        aiRes = await callGemini(apiKey, m, systemInstruction, prompt);
+        if (aiRes.ok) break;
       }
     }
 
