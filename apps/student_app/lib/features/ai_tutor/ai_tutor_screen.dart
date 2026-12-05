@@ -5,7 +5,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/theme/darb_theme.dart';
 
 class AiTutorScreen extends StatefulWidget {
-  const AiTutorScreen({super.key});
+  final String? subjectName;
+  const AiTutorScreen({super.key, this.subjectName});
 
   @override
   State<AiTutorScreen> createState() => _AiTutorScreenState();
@@ -50,7 +51,7 @@ class _AiTutorScreenState extends State<AiTutorScreen> {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $token',
         },
-        body: jsonEncode({'prompt': text, 'mode': _mode}),
+        body: jsonEncode({'prompt': text, 'mode': _mode, 'subject': widget.subjectName ?? ''}),
       );
 
       final data = jsonDecode(res.body) as Map<String, dynamic>;

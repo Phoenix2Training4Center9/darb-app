@@ -3,7 +3,24 @@ import { createClient } from '@supabase/supabase-js';
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://rxpwjmbfpvoggdbbvwvp.supabase.co';
 const SUPABASE_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_zBCa3Te9_f5zv9cgcEGriw_mlpTpFPC';
-const DAILY_FREE_LIMIT = 15;
+const DAILY_FREE_LIMIT = 30;
+
+async function discoverGroqModels(apiKey: string): Promise<string[]> {
+  try {
+    const res = await fetch('https://api.groq.com/openai/v1/models', {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const ids: string[] = (data?.data || [])
+      .map((m: { id?: string }) => m.id || '')
+      .filter((id: string) => id && !id.includes('whisper') && !id.includes('guard') && !id.includes('tts'));
+    return ids.slice(0, 4);
+  } catch {
+    return [];
+  }
+}
 
 async function callGemini(apiKey: string, model: string, systemInstruction: string, prompt: string): Promise<string | null> {
   try {
@@ -12,11 +29,11 @@ async function callGemini(apiKey: string, model: string, systemInstruction: stri
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        signal: AbortSignal.timeout(3500),
+        signal: AbortSignal.timeout(4500),
         body: JSON.stringify({
           system_instruction: { parts: [{ text: systemInstruction }] },
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.4, maxOutputTokens: 900 },
+          generationConfig: { temperature: 0.35, maxOutputTokens: 1000 },
         }),
       }
     );
@@ -36,15 +53,15 @@ async function callGroq(apiKey: string, model: string, systemInstruction: string
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
       },
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(5500),
       body: JSON.stringify({
         model,
         messages: [
           { role: 'system', content: systemInstruction },
           { role: 'user', content: prompt },
         ],
-        temperature: 0.4,
-        max_tokens: 900,
+        temperature: 0.35,
+        max_tokens: 1000,
       }),
     });
     if (!res.ok) {
@@ -76,7 +93,10 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const prompt = (body?.prompt || '').toString().trim();
-    const mode = body?.mode === 'notebook' ? 'notebook' : 'tutor';
+    const rawMode = (body?.mode || 'tutor').toString();
+    const mode = ['tutor', 'notebook', 'translate', 'irab'].includes(rawMode) ? rawMode : 'tutor';
+    const subjectName = (body?.subject || '').toString().trim();
+
     if (!prompt) {
       return NextResponse.json({ error: 'يرجى كتابة سؤالك أو النص أولاً.' }, { status: 400 });
     }
@@ -93,7 +113,7 @@ export async function POST(req: NextRequest) {
     const used = count ?? 0;
     if (used >= DAILY_FREE_LIMIT) {
       return NextResponse.json(
-        { error: `وصلت إلى الحد اليومي المجاني (${DAILY_FREE_LIMIT} رسالة). عد غداً أو ترقَّ لباقة Premium.` },
+        { error: `وصلت إلى الحد اليومي (${DAILY_FREE_LIMIT} سؤالاً يومياً). عد غداً للمتابعة.` },
         { status: 429 }
       );
     }
@@ -107,22 +127,43 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const systemInstruction =
-      mode === 'notebook'
-        ? 'أنت مساعد دفتر المعرفة في منصة دَرْب التعليمية. حلّل النص الذي يرسله الطالب فقط، واستخرج منها الملخص أو التعريفات أو القوانين أو الأسئلة التدريبية بدقة دون اختلاق معلومات. اكتب بالعربية الفصحى المبسطة.'
-        : 'أنت المدرس الذكي في منصة دَرْب لطلاب المرحلة الثانوية والشهادة السودانية. اشرح بالعربية الفصحى المبسطة وحل المسائل خطوة بخطوة مع مثال توضيحي. لا تختلق مصادر.';
+    let systemInstruction = '';
+    if (mode === 'notebook') {
+      systemInstruction =
+        'أنت مساعد دفتر المعرفة في منصة دَرْب التعليمية. حلّل النص الذي يرسله الطالب فقط، واستخرج منه الملخص أو التعريفات أو القوانين أو الأسئلة التدريبية بدقة دون اختلاق معلومات. اكتب بالعربية الفصحى المبسطة.';
+    } else if (mode === 'translate') {
+      systemInstruction =
+        'أنت المترجم الأكاديمي في منصة دَرْب لطلاب الشهادة السودانية. ترجم النص بدقة واحترافية (من الإنجليزية إلى العربية أو العكس حسب لغة النص)، ثم أضف تحت الترجمة: 1) زمن الجملة أو نوع التركيب، 2) شرح أهم 3 مفردات صعبة في النص.';
+    } else if (mode === 'irab') {
+      systemInstruction =
+        'أنت أستاذ النحو والإعراب في منصة دَرْب لطلاب الشهادة السودانية. أعرب الجملة التي يدخلها الطالب إعراباً تفصيلياً دقيقاً كلمةً بكلمة (نوع الكلمة، موقعها الإعرابي، حالتها، علامة الإعراب، والتفسير النحوي)، مع بيان محل الجمل من الإعراب إن وجدت، بأسلوب منظم وواضح.';
+    } else {
+      const subScope = subjectName ? `في مادة (${subjectName}) ` : '';
+      systemInstruction =
+        `أنت المعلم الذكي في منصة دَرْب لطلاب الشهادة السودانية ${subScope}. التزم التزاماً تاماً بالمنهج السوداني المقرر، واشرح بالعربية الفصحى المبسطة بخطوات منظمة مع الأدلة أو القوانين والأمثلة التوضيحية. إذا كان السؤال خارج المنهج نبه الطالب بلطف. لا تختلق مصادر.`;
+    }
 
     let reply: string | null = null;
     let lastErr = '';
     if (groqKey) {
-      for (const gm of ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant']) {
+      const candidates = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
+      for (const gm of candidates) {
         const g = await callGroq(groqKey, gm, systemInstruction, prompt);
         if (g.text) { reply = g.text; break; }
         lastErr = g.err;
       }
+      if (!reply) {
+        const discovered = await discoverGroqModels(groqKey);
+        for (const gm of discovered) {
+          if (candidates.includes(gm)) continue;
+          const g = await callGroq(groqKey, gm, systemInstruction, prompt);
+          if (g.text) { reply = g.text; break; }
+          lastErr = g.err;
+        }
+      }
     }
     if (!reply && geminiKey) {
-      for (const m of ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.8-flash']) {
+      for (const m of ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash']) {
         reply = await callGemini(geminiKey, m, systemInstruction, prompt);
         if (reply) break;
       }
@@ -130,14 +171,15 @@ export async function POST(req: NextRequest) {
 
     if (!reply) {
       return NextResponse.json(
-        { error: `تعذر الرد (${lastErr || 'تأكد من صحة مفتاح Groq في Vercel'})` },
+        { error: `تعذر الرد (${lastErr || 'تأكد من صحة مفاتيح الذكاء الاصطناعي في Vercel'})` },
         { status: 503 }
       );
     }
 
+    const dbMode = mode === 'notebook' ? 'notebook' : 'tutor';
     const { data: conv } = await supabase
       .from('ai_conversations')
-      .insert({ student_id: user.id, mode, title: prompt.slice(0, 60) })
+      .insert({ student_id: user.id, mode: dbMode, title: prompt.slice(0, 60) })
       .select('id')
       .single();
 

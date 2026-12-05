@@ -208,7 +208,7 @@ class _SubjectUnitsScreenState extends State<SubjectUnitsScreen> {
           MaterialPageRoute(
             builder: (_) => Scaffold(
               appBar: AppBar(title: Text('اسأل عن ${widget.subjectName}')),
-              body: const AiTutorScreen(),
+              body: AiTutorScreen(subjectName: widget.subjectName),
             ),
           ),
         ),
@@ -627,19 +627,53 @@ class _LessonReaderScreenState extends State<LessonReaderScreen> {
   late bool _completed;
   final FlutterTts _tts = FlutterTts();
   bool _speaking = false;
-  double _rate = 0.5;
+  bool _maleVoice = true;
+  double _rate = 0.46;
+  List<Map<String, String>> _arVoices = [];
 
   @override
   void initState() {
     super.initState();
     _completed = widget.isCompleted;
-    _tts.setLanguage('ar-SA');
+    _initTts();
+  }
+
+  Future<void> _initTts() async {
+    await _tts.setLanguage('ar-SA');
+    try {
+      final raw = await _tts.getVoices;
+      if (raw is List) {
+        _arVoices = raw
+            .whereType<Map>()
+            .map((v) => v.map((k, val) => MapEntry(k.toString(), val.toString())))
+            .where((v) => (v['locale'] ?? '').toLowerCase().startsWith('ar'))
+            .toList();
+      }
+    } catch (_) {}
     _tts.setCompletionHandler(() {
       if (mounted) setState(() => _speaking = false);
     });
     _tts.setCancelHandler(() {
       if (mounted) setState(() => _speaking = false);
     });
+  }
+
+  Future<void> _applyVoiceSettings() async {
+    await _tts.setLanguage('ar-SA');
+    await _tts.setSpeechRate(_rate);
+    await _tts.setPitch(_maleVoice ? 0.88 : 1.08);
+    if (_arVoices.isNotEmpty) {
+      final match = _arVoices.firstWhere(
+        (v) {
+          final n = (v['name'] ?? '').toLowerCase();
+          return _maleVoice
+              ? (n.contains('male') || n.contains('ard') || n.contains('arc') || n.contains('m'))
+              : (n.contains('female') || n.contains('ara') || n.contains('arb') || n.contains('f'));
+        },
+        orElse: () => _maleVoice ? _arVoices.last : _arVoices.first,
+      );
+      await _tts.setVoice({'name': match['name'] ?? '', 'locale': match['locale'] ?? 'ar-SA'});
+    }
   }
 
   @override
@@ -655,16 +689,27 @@ class _LessonReaderScreenState extends State<LessonReaderScreen> {
       return;
     }
     final raw = '${widget.title}. ${widget.content} ${widget.summary}';
-    final clean = raw.replaceAll(RegExp(r'[•{}\[\]*_#]'), ' ').trim();
+    final clean = raw
+        .replaceAll('ﷺ', 'صلى الله عليه وسلم')
+        .replaceAll(RegExp(r'[•{}\[\]*_#()]'), ' ، ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
     if (clean.isEmpty) return;
-    await _tts.setSpeechRate(_rate);
+    await _applyVoiceSettings();
     setState(() => _speaking = true);
     await _tts.speak(clean);
   }
 
+  Future<void> _switchGender(bool male) async {
+    setState(() => _maleVoice = male);
+    if (_speaking) {
+      await _tts.stop();
+      await _toggleSpeak();
+    }
+  }
+
   Future<void> _cycleRate() async {
-    setState(() => _rate = _rate < 0.55 ? 0.65 : 0.5);
-    await _tts.setSpeechRate(_rate);
+    setState(() => _rate = _rate < 0.5 ? 0.56 : 0.46);
     if (_speaking) {
       await _tts.stop();
       await _toggleSpeak();
@@ -685,7 +730,7 @@ class _LessonReaderScreenState extends State<LessonReaderScreen> {
               MaterialPageRoute(
                 builder: (_) => Scaffold(
                   appBar: AppBar(title: Text('اسأل عن ${widget.subjectName}')),
-                  body: const AiTutorScreen(),
+                  body: AiTutorScreen(subjectName: widget.subjectName),
                 ),
               ),
             ),
@@ -768,10 +813,19 @@ class _LessonReaderScreenState extends State<LessonReaderScreen> {
                     ],
                   ),
                 ),
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: true, label: Text('رجل', style: TextStyle(fontSize: 11))),
+                    ButtonSegment(value: false, label: Text('بنت', style: TextStyle(fontSize: 11))),
+                  ],
+                  selected: {_maleVoice},
+                  onSelectionChanged: (s) => _switchGender(s.first),
+                ),
+                const SizedBox(width: 4),
                 TextButton(
                   onPressed: _cycleRate,
                   child: Text(
-                    _rate < 0.55 ? '1.0x' : '1.25x',
+                    _rate < 0.5 ? '1.0x' : '1.25x',
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       color: isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue,

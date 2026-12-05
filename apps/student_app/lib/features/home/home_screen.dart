@@ -10,6 +10,7 @@ import '../ai_tutor/ai_tutor_screen.dart';
 import '../exams/exam_screen.dart';
 import '../flashcards/flashcards_screen.dart';
 import '../planner/study_schedule_screen.dart';
+import '../tools/academic_tools_screen.dart';
 import '../tools/study_tools_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -40,6 +41,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   int _solvedExamsCount = 0;
   int _studyMinutesToday = 0;
+  int _gardenTrees = 0;
   List<Map<String, dynamic>> _tracks = [];
   List<Map<String, dynamic>> _cachedLessons = [];
   List<Map<String, dynamic>> _pendingSync = [];
@@ -56,7 +58,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadTasks();
     _loadStats();
     _loadOffline();
-    _loadStudyMinutes();
+    _loadLocalCounters();
   }
 
   @override
@@ -73,10 +75,13 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _loadStudyMinutes() async {
+  Future<void> _loadLocalCounters() async {
     final prefs = await SharedPreferences.getInstance();
     if (mounted) {
-      setState(() => _studyMinutesToday = prefs.getInt('study_minutes_today') ?? 0);
+      setState(() {
+        _studyMinutesToday = prefs.getInt('study_minutes_today') ?? 0;
+        _gardenTrees = prefs.getInt('garden_trees_count') ?? 0;
+      });
     }
   }
 
@@ -210,6 +215,70 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StudyScheduleScreen()));
   }
 
+  void _openGarden() {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GardenChallengeScreen())).then((_) => _loadLocalCounters());
+  }
+
+  void _openTodayTasksSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('ورقة اليوم — مهام النهاردة', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _taskCtrl,
+                    decoration: const InputDecoration(hintText: 'أضف مهمة مذاكرة...', isDense: true, border: OutlineInputBorder()),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: DarbTheme.primaryBlue),
+                  onPressed: () async {
+                    await _addTask();
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  },
+                  child: const Text('إضافة'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ..._tasks.take(6).map((t) => CheckboxListTile(
+                  dense: true,
+                  value: t['is_completed'] == true,
+                  title: Text(t['title'] ?? ''),
+                  onChanged: (_) async {
+                    await _toggleTask(t);
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  },
+                )),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openAllPlanHub() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => _AllPlanHubScreen(
+          onOpenSchedule: _openSchedule,
+          onOpenTasks: _openTodayTasksSheet,
+          onOpenGarden: _openGarden,
+          onOpenAi: () => setState(() => _tabIndex = 3),
+        ),
+      ),
+    );
+  }
+
   void _openAccountDialog() {
     showDialog<void>(
       context: context,
@@ -224,6 +293,7 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 6),
             Text('المساق: $_trackName'),
             Text('الاختبارات المحلولة: $_solvedExamsCount'),
+            Text('أشجار الحديقة: $_gardenTrees 🌳'),
           ],
         ),
         actions: [
@@ -279,42 +349,27 @@ class _HomeScreenState extends State<HomeScreen> {
             leading: const Icon(Icons.account_circle_outlined, color: DarbTheme.primaryBlue),
             title: const Text('حسابي'),
             subtitle: Text(_trackName),
-            onTap: () {
-              Navigator.pop(context);
-              _openAccountDialog();
-            },
+            onTap: () { Navigator.pop(context); _openAccountDialog(); },
           ),
           ListTile(
             leading: const Icon(Icons.calendar_month_outlined, color: DarbTheme.primaryBlue),
-            title: const Text('خطتي وجدول المذاكرة'),
-            onTap: () {
-              Navigator.pop(context);
-              _openSchedule();
-            },
+            title: const Text('خطتي الكاملة'),
+            onTap: () { Navigator.pop(context); _openAllPlanHub(); },
           ),
           ListTile(
-            leading: const Icon(Icons.timer_outlined, color: DarbTheme.primaryBlue),
-            title: const Text('مؤقت المذاكرة (بومودورو)'),
-            onTap: () {
-              Navigator.pop(context);
-              Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PomodoroTimerScreen())).then((_) => _loadStudyMinutes());
-            },
+            leading: const Icon(Icons.park_outlined, color: Colors.green),
+            title: const Text('حديقتي وتحدي 31 يوماً'),
+            onTap: () { Navigator.pop(context); _openGarden(); },
           ),
           ListTile(
-            leading: const Icon(Icons.balance, color: DarbTheme.primaryBlue),
-            title: const Text('حاسبة المواريث'),
-            onTap: () {
-              Navigator.pop(context);
-              Navigator.of(context).push(MaterialPageRoute(builder: (_) => const InheritanceCalculatorScreen()));
-            },
+            leading: const Icon(Icons.calculate_outlined, color: DarbTheme.primaryBlue),
+            title: const Text('الآلة الحاسبة العلمية'),
+            onTap: () { Navigator.pop(context); Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ScientificCalculatorScreen())); },
           ),
           ListTile(
-            leading: const Icon(Icons.edit_note, color: DarbTheme.primaryBlue),
-            title: const Text('ملاحظاتي الذكية'),
-            onTap: () {
-              Navigator.pop(context);
-              Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SmartNotesScreen()));
-            },
+            leading: const Icon(Icons.picture_as_pdf_outlined, color: DarbTheme.primaryBlue),
+            title: const Text('أدوات PDF وسكنر الورق'),
+            onTap: () { Navigator.pop(context); Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PdfAndScannerScreen())); },
           ),
           const Divider(),
           SwitchListTile(
@@ -326,26 +381,17 @@ class _HomeScreenState extends State<HomeScreen> {
           ListTile(
             leading: const Icon(Icons.language),
             title: const Text('تبديل اللغة (عربي / EN)'),
-            onTap: () {
-              Navigator.pop(context);
-              widget.onToggleLocale();
-            },
+            onTap: () { Navigator.pop(context); widget.onToggleLocale(); },
           ),
           ListTile(
             leading: const Icon(Icons.shield_outlined),
             title: const Text('الخصوصية وإدارة الحساب'),
-            onTap: () {
-              Navigator.pop(context);
-              _openPrivacyDialog();
-            },
+            onTap: () { Navigator.pop(context); _openPrivacyDialog(); },
           ),
           ListTile(
             leading: const Icon(Icons.logout, color: Colors.red),
             title: const Text('تسجيل الخروج', style: TextStyle(color: Colors.red)),
-            onTap: () async {
-              Navigator.pop(context);
-              await Supabase.instance.client.auth.signOut();
-            },
+            onTap: () async { Navigator.pop(context); await Supabase.instance.client.auth.signOut(); },
           ),
         ],
       ),
@@ -386,7 +432,7 @@ class _HomeScreenState extends State<HomeScreen> {
           setState(() => _tabIndex = i);
           if (i == 0) {
             _loadStats();
-            _loadStudyMinutes();
+            _loadLocalCounters();
           }
           if (i == 4) _loadOffline();
         },
@@ -435,21 +481,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _countdownUnit(String value, String label, {bool highlighted = false}) {
     final isDark = widget.isDarkMode;
-    final bg = highlighted
-        ? DarbTheme.primaryBlue
-        : (isDark ? DarbTheme.darkBg : DarbTheme.lightBlue);
-    final fg = highlighted
-        ? Colors.white
-        : (isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue);
+    final bg = highlighted ? DarbTheme.primaryBlue : (isDark ? DarbTheme.darkBg : DarbTheme.lightBlue);
+    final fg = highlighted ? Colors.white : (isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue);
     final lblColor = highlighted ? Colors.white70 : Colors.grey;
 
     return Expanded(
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 12),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(14),
-        ),
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(14)),
         child: Column(
           children: [
             Text(value, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: fg)),
@@ -472,9 +511,6 @@ class _HomeScreenState extends State<HomeScreen> {
           color: isDark ? DarbTheme.darkCard : Colors.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: isDark ? Colors.white12 : DarbTheme.primaryBlue.withOpacity(0.14)),
-          boxShadow: isDark
-              ? null
-              : [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 8, offset: const Offset(0, 3))],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -508,18 +544,41 @@ class _HomeScreenState extends State<HomeScreen> {
       onTap: onTap,
       borderRadius: BorderRadius.circular(14),
       child: SizedBox(
-        width: 80,
+        width: 78,
         child: Column(
           children: [
             CircleAvatar(
-              radius: 26,
+              radius: 25,
               backgroundColor: isDark ? DarbTheme.primaryBlue.withOpacity(0.22) : DarbTheme.lightBlue,
-              child: Icon(icon, color: isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue, size: 24),
+              child: Icon(icon, color: isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue, size: 22),
             ),
             const SizedBox(height: 6),
             Text(label, textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _planMiniBtn(String label, IconData icon, VoidCallback onTap) {
+    final isDark = widget.isDarkMode;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: isDark ? DarbTheme.primaryBlue.withOpacity(0.2) : DarbTheme.lightBlue,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, size: 20, color: isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue),
+          ),
+          const SizedBox(height: 5),
+          Text(label, textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+        ],
       ),
     );
   }
@@ -559,7 +618,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     onPressed: _openSchedule,
                     icon: const Icon(Icons.play_arrow, size: 18),
-                    label: const Text('خطتي', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                    label: const Text('ابدأ اليوم', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                   ),
                 ],
               ),
@@ -642,17 +701,11 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Expanded(child: _statBox('الاختبارات', '$_solvedExamsCount', onTap: () => setState(() => _tabIndex = 2))),
             const SizedBox(width: 8),
-            Expanded(child: _statBox('المهام', '$completedTasks/${_tasks.length}')),
+            Expanded(child: _statBox('المهام', '$completedTasks/${_tasks.length}', onTap: _openTodayTasksSheet)),
             const SizedBox(width: 8),
             Expanded(child: _statBox('المحفوظات', '${_cachedLessons.length}', onTap: () => setState(() => _tabIndex = 4))),
             const SizedBox(width: 8),
-            Expanded(
-              child: _statBox(
-                'التركيز',
-                '$_studyMinutesToday د',
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PomodoroTimerScreen())).then((_) => _loadStudyMinutes()),
-              ),
-            ),
+            Expanded(child: _statBox('التركيز', '$_studyMinutesToday د', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PomodoroTimerScreen())).then((_) => _loadLocalCounters()))),
           ],
         ),
         const SizedBox(height: 14),
@@ -669,23 +722,16 @@ class _HomeScreenState extends State<HomeScreen> {
           childAspectRatio: 1.45,
           children: [
             _sectionCard('منهجي', 'المواد والدروس والملخصات', Icons.menu_book_rounded, () => setState(() => _tabIndex = 1)),
-            _sectionCard('الواجب والامتحانات', 'اختبر نفسك بزمن وتصحيح', Icons.quiz_rounded, () => setState(() => _tabIndex = 2)),
+            _sectionCard('الواجب والامتحانات', 'اختبارات الأبواب والكتاب', Icons.quiz_rounded, () => setState(() => _tabIndex = 2)),
             _sectionCard('الحفظ والمراجعة', 'بطاقات التكرار المتباعد', Icons.style_rounded, () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => Scaffold(
-                    appBar: AppBar(title: const Text('البطاقات التعليمية')),
-                    body: const FlashcardsScreen(),
-                  ),
-                ),
-              );
+              Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: const Text('البطاقات التعليمية')), body: const FlashcardsScreen())));
             }),
-            _sectionCard('الشرح والفهم', 'اسأل المعلم الذكي عن أي درس', Icons.lightbulb_outline, () => setState(() => _tabIndex = 3)),
+            _sectionCard('الشرح والفهم', 'اسأل المعلم الذكي', Icons.lightbulb_outline, () => setState(() => _tabIndex = 3)),
           ],
         ),
         const SizedBox(height: 14),
 
-        // Study Tools Horizontal Row
+        // Study Tools Horizontal Row (All 8 requested tools)
         Card(
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
@@ -702,25 +748,21 @@ class _HomeScreenState extends State<HomeScreen> {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      _toolCircle(
-                        'مؤقت المذاكرة',
-                        Icons.timer_outlined,
-                        () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PomodoroTimerScreen())).then((_) => _loadStudyMinutes()),
-                      ),
-                      const SizedBox(width: 10),
-                      _toolCircle(
-                        'حاسبة المواريث',
-                        Icons.balance,
-                        () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const InheritanceCalculatorScreen())),
-                      ),
-                      const SizedBox(width: 10),
-                      _toolCircle(
-                        'ملاحظاتي',
-                        Icons.edit_note,
-                        () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SmartNotesScreen())),
-                      ),
-                      const SizedBox(width: 10),
-                      _toolCircle('جدول المذاكرة', Icons.calendar_month_outlined, _openSchedule),
+                      _toolCircle('مؤقت المذاكرة', Icons.park_outlined, () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PomodoroTimerScreen())).then((_) => _loadLocalCounters())),
+                      const SizedBox(width: 8),
+                      _toolCircle('الترجمة الذكية', Icons.translate, () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AiTranslateScreen()))),
+                      const SizedBox(width: 8),
+                      _toolCircle('قاموس الكلمات', Icons.book_outlined, () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DictionaryScreen()))),
+                      const SizedBox(width: 8),
+                      _toolCircle('الإعراب', Icons.spellcheck, () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const IrabScreen()))),
+                      const SizedBox(width: 8),
+                      _toolCircle('حاسبة المواريث', Icons.balance, () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const InheritanceCalculatorScreen()))),
+                      const SizedBox(width: 8),
+                      _toolCircle('الآلة الحاسبة', Icons.calculate_outlined, () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ScientificCalculatorScreen()))),
+                      const SizedBox(width: 8),
+                      _toolCircle('أدوات PDF', Icons.folder_copy_outlined, () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PdfAndScannerScreen()))),
+                      const SizedBox(width: 8),
+                      _toolCircle('صور الورق PDF', Icons.document_scanner_outlined, () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PdfAndScannerScreen(startInScanner: true)))),
                     ],
                   ),
                 ),
@@ -730,7 +772,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: 12),
 
-        // Daily Study Tasks Card
+        // "خطتي" Card (Replacing old مهام النهاردة)
         Card(
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
@@ -744,50 +786,83 @@ class _HomeScreenState extends State<HomeScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('مهام النهاردة', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                    Chip(
-                      label: Text('$completedTasks / ${_tasks.length}', style: const TextStyle(fontSize: 11)),
-                      visualDensity: VisualDensity.compact,
+                    const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('خطتي', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                        Text('نظم يومك ووقتك', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                      ],
                     ),
+                    IconButton(icon: const Icon(Icons.arrow_forward_ios, size: 16), onPressed: _openAllPlanHub),
                   ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Row(
                   children: [
                     Expanded(
-                      child: TextField(
-                        controller: _taskCtrl,
-                        decoration: const InputDecoration(hintText: 'أضف مهمة مذاكرة جديدة...', isDense: true, border: OutlineInputBorder()),
+                      flex: 2,
+                      child: InkWell(
+                        onTap: _openTodayTasksSheet,
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                          decoration: BoxDecoration(
+                            color: widget.isDarkMode ? DarbTheme.primaryBlue.withOpacity(0.18) : DarbTheme.lightBlue,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text('مهام النهاردة ($completedTasks/${_tasks.length})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                              const Text('+ ضيف', style: TextStyle(color: DarbTheme.primaryBlue, fontWeight: FontWeight.bold, fontSize: 12)),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
-                    FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: DarbTheme.primaryBlue),
-                      onPressed: _addTask,
-                      child: const Text('إضافة'),
+                    Expanded(
+                      child: InkWell(
+                        onTap: _openSchedule,
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.withOpacity(0.16),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Text('ميعاد امتحانك', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                        ),
+                      ),
                     ),
                   ],
                 ),
-                if (_tasks.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  ..._tasks.take(5).map((t) => CheckboxListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        value: t['is_completed'] == true,
-                        title: Text(
-                          t['title'] ?? '',
-                          style: TextStyle(decoration: t['is_completed'] == true ? TextDecoration.lineThrough : null),
-                        ),
-                        onChanged: (_) => _toggleTask(t),
-                      )),
-                ],
+                const SizedBox(height: 14),
+                GridView.count(
+                  crossAxisCount: 4,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 6,
+                  childAspectRatio: 0.9,
+                  children: [
+                    _planMiniBtn('رفيق المذاكرة', Icons.sentiment_satisfied_alt, () => setState(() => _tabIndex = 3)),
+                    _planMiniBtn('نسخة أفضل', Icons.spa_outlined, _openGarden),
+                    _planMiniBtn('جدول مذاكرة', Icons.calendar_today, _openSchedule),
+                    _planMiniBtn('ورقة اليوم', Icons.edit_calendar, _openTodayTasksSheet),
+                    _planMiniBtn('خطة المراجعة', Icons.nightlight_outlined, () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: const Text('البطاقات التعليمية')), body: const FlashcardsScreen())))),
+                    _planMiniBtn('منبه الامتحان', Icons.alarm, _openSchedule),
+                    _planMiniBtn('ملاحظاتي', Icons.menu_book_outlined, () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SmartNotesScreen()))),
+                    _planMiniBtn('الكل', Icons.apps, _openAllPlanHub),
+                  ],
+                ),
               ],
             ),
           ),
         ),
         const SizedBox(height: 10),
 
-        // Weekly Challenge Banner
+        // Garden 31-Day Challenge Banner (Distinct from خطتي!)
         Card(
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
@@ -795,15 +870,15 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           child: ListTile(
             leading: CircleAvatar(
-              backgroundColor: widget.isDarkMode ? DarbTheme.primaryBlue.withOpacity(0.22) : DarbTheme.lightBlue,
-              child: Icon(Icons.emoji_events_outlined, color: widget.isDarkMode ? DarbTheme.darkAccent : DarbTheme.primaryBlue),
+              backgroundColor: Colors.green.withOpacity(0.15),
+              child: const Text('🌱', style: TextStyle(fontSize: 20)),
             ),
-            title: const Text('تحدي الأسبوع وإنجازاتك', style: TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text('اختبارات محلولة: $_solvedExamsCount • خطة حتى 2027/4/24'),
+            title: const Text('تحدي حديقتي (31 يوماً)', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('أشجارك المزروعة: $_gardenTrees 🌳 • مستوى ${(_gardenTrees ~/ 5) + 1}'),
             trailing: FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: DarbTheme.primaryBlue),
-              onPressed: _openSchedule,
-              child: const Text('خطتي'),
+              style: FilledButton.styleFrom(backgroundColor: Colors.green),
+              onPressed: _openGarden,
+              child: const Text('حديقتي'),
             ),
           ),
         ),
@@ -852,6 +927,104 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               )),
       ],
+    );
+  }
+}
+
+class _AllPlanHubScreen extends StatefulWidget {
+  final VoidCallback onOpenSchedule;
+  final VoidCallback onOpenTasks;
+  final VoidCallback onOpenGarden;
+  final VoidCallback onOpenAi;
+
+  const _AllPlanHubScreen({
+    required this.onOpenSchedule,
+    required this.onOpenTasks,
+    required this.onOpenGarden,
+    required this.onOpenAi,
+  });
+
+  @override
+  State<_AllPlanHubScreen> createState() => _AllPlanHubScreenState();
+}
+
+class _AllPlanHubScreenState extends State<_AllPlanHubScreen> {
+  String _filter = 'all';
+
+  @override
+  Widget build(BuildContext context) {
+    final items = [
+      {'cat': 'organize', 'title': 'رفيق المذاكرة', 'sub': 'حد يذاكر معاك ويشرح لك', 'icon': Icons.sentiment_satisfied_alt, 'tap': widget.onOpenAi},
+      {'cat': 'habits', 'title': 'نسخة أفضل (حديقتي)', 'sub': 'لما تبقى متضايق أو تتابع عاداتك', 'icon': Icons.spa_outlined, 'tap': widget.onOpenGarden},
+      {'cat': 'organize', 'title': 'أنشئ جدول مذاكرة', 'sub': 'جدول الأسبوع بموادك وتذكيراته', 'icon': Icons.calendar_month, 'tap': widget.onOpenSchedule},
+      {'cat': 'today', 'title': 'ورقة اليوم', 'sub': 'هدفك وأهدافك ومهام النهاردة', 'icon': Icons.edit_calendar, 'tap': widget.onOpenTasks},
+      {'cat': 'organize', 'title': 'خطة المراجعة', 'sub': 'بطاقات الحفظ المتباعدة', 'icon': Icons.nightlight_outlined, 'tap': () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: const Text('البطاقات التعليمية')), body: const FlashcardsScreen())))},
+      {'cat': 'today', 'title': 'منبه الامتحان', 'sub': 'تذكيرات الجلسات حتى 2027/4/24', 'icon': Icons.alarm, 'tap': widget.onOpenSchedule},
+      {'cat': 'organize', 'title': 'ملاحظاتي الذكية', 'sub': 'ملخصاتك وقواعدك المحفوظة', 'icon': Icons.menu_book_outlined, 'tap': () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SmartNotesScreen()))},
+      {'cat': 'habits', 'title': 'تقدمي الأسبوعي', 'sub': 'ساعات التركيز والأشجار المزروعة', 'icon': Icons.trending_up, 'tap': widget.onOpenGarden},
+    ];
+
+    final filtered = _filter == 'all' ? items : items.where((e) => e['cat'] == _filter).toList();
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('خطتي — كل الأدوات')),
+      body: Column(
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Row(
+              children: [
+                ChoiceChip(label: const Text('الكل'), selected: _filter == 'all', onSelected: (_) => setState(() => _filter = 'all')),
+                const SizedBox(width: 6),
+                ChoiceChip(label: const Text('نظم مذاكرتك'), selected: _filter == 'organize', onSelected: (_) => setState(() => _filter = 'organize')),
+                const SizedBox(width: 6),
+                ChoiceChip(label: const Text('يومك وامتحاناتك'), selected: _filter == 'today', onSelected: (_) => setState(() => _filter = 'today')),
+                const SizedBox(width: 6),
+                ChoiceChip(label: const Text('تقدمك وعاداتك'), selected: _filter == 'habits', onSelected: (_) => setState(() => _filter = 'habits')),
+              ],
+            ),
+          ),
+          Expanded(
+            child: GridView.builder(
+              padding: const EdgeInsets.all(14),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 1.4,
+              ),
+              itemCount: filtered.length,
+              itemBuilder: (_, i) {
+                final item = filtered[i];
+                return InkWell(
+                  onTap: item['tap'] as VoidCallback,
+                  borderRadius: BorderRadius.circular(16),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Icon(item['icon'] as IconData, color: DarbTheme.primaryBlue),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(item['title'] as String, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                              Text(item['sub'] as String, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
