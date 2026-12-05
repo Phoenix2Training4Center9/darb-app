@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -7,10 +8,19 @@ import '../academy/academy_screen.dart';
 import '../ai_tutor/ai_tutor_screen.dart';
 import '../exams/exam_screen.dart';
 import '../flashcards/flashcards_screen.dart';
+import '../planner/study_schedule_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final VoidCallback onToggleLocale;
-  const HomeScreen({super.key, required this.onToggleLocale});
+  final VoidCallback onToggleTheme;
+  final bool isDarkMode;
+
+  const HomeScreen({
+    super.key,
+    required this.onToggleLocale,
+    required this.onToggleTheme,
+    required this.isDarkMode,
+  });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -21,7 +31,10 @@ class _HomeScreenState extends State<HomeScreen> {
   String _studentName = 'طالب دَرْب';
   String _trackName = 'الشهادة السودانية';
   String? _trackId;
-  int? _daysToExam;
+  DateTime _examTarget = DateTime(2027, 4, 24, 14, 0);
+  Duration _remaining = Duration.zero;
+  Timer? _countdownTimer;
+
   int _solvedExamsCount = 0;
   List<Map<String, dynamic>> _tracks = [];
   List<Map<String, dynamic>> _cachedLessons = [];
@@ -32,11 +45,26 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _updateRemaining();
+    _countdownTimer = Timer.periodic(const Duration(minutes: 1), (_) => _updateRemaining());
     _loadProfile();
     _loadTracks();
     _loadTasks();
     _loadStats();
     _loadOffline();
+  }
+
+  @override
+  void dispose() {
+    _countdownTimer?.cancel();
+    super.dispose();
+  }
+
+  void _updateRemaining() {
+    final diff = _examTarget.difference(DateTime.now());
+    if (mounted) {
+      setState(() => _remaining = diff.isNegative ? Duration.zero : diff);
+    }
   }
 
   Future<void> _loadProfile() async {
@@ -50,17 +78,18 @@ class _HomeScreenState extends State<HomeScreen> {
           .maybeSingle();
       if (prof != null && mounted) {
         final track = prof['academic_tracks'] as Map<String, dynamic>?;
-        int? days;
+        DateTime target = DateTime(2027, 4, 24, 14, 0);
         if (track != null && track['exam_date'] != null) {
           final dt = DateTime.tryParse(track['exam_date'].toString());
-          if (dt != null) days = dt.difference(DateTime.now()).inDays;
+          if (dt != null) target = DateTime(dt.year, dt.month, dt.day, 14, 0);
         }
         setState(() {
           _studentName = prof['full_name'] ?? user.email ?? 'طالب دَرْب';
           _trackId = prof['academic_track_id']?.toString();
           _trackName = track?['name_ar'] ?? 'الشهادة السودانية';
-          _daysToExam = days;
+          _examTarget = target;
         });
+        _updateRemaining();
       }
     } catch (_) {}
   }
@@ -80,15 +109,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final uid = Supabase.instance.client.auth.currentUser?.id;
     if (uid == null) return;
     try {
-      await Supabase.instance.client
-          .from('profiles')
-          .update({'academic_track_id': newTrackId})
-          .eq('id', uid);
+      await Supabase.instance.client.from('profiles').update({'academic_track_id': newTrackId}).eq('id', uid);
       await _loadProfile();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم تحديث المساق الدراسي')),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث المساق الدراسي')));
       }
     } catch (_) {}
   }
@@ -164,10 +188,12 @@ class _HomeScreenState extends State<HomeScreen> {
     await _loadOffline();
     await _loadStats();
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تمت محاولة مزامنة الأحداث المعلقة')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تمت محاولة مزامنة الأحداث المعلقة')));
     }
+  }
+
+  void _openSchedule() {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StudyScheduleScreen()));
   }
 
   void _openPrivacyDialog() {
@@ -210,6 +236,11 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: const Text('دَرْب | DARB', style: TextStyle(fontWeight: FontWeight.bold)),
         actions: [
+          IconButton(
+            icon: Icon(widget.isDarkMode ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+            tooltip: 'تبديل الوضع الداكن',
+            onPressed: widget.onToggleTheme,
+          ),
           IconButton(icon: const Icon(Icons.shield_outlined), tooltip: 'الخصوصية', onPressed: _openPrivacyDialog),
           IconButton(icon: const Icon(Icons.language), onPressed: widget.onToggleLocale),
           IconButton(icon: const Icon(Icons.logout), onPressed: () => Supabase.instance.client.auth.signOut()),
@@ -234,39 +265,45 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _statBox(String label, String value) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: TextStyle(fontSize: 11, color: DarbTheme.textDark.withOpacity(0.7))),
-            const SizedBox(height: 4),
-            Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: DarbTheme.primaryBlue)),
-          ],
+  Widget _statBox(String label, String value, {VoidCallback? onTap}) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: const TextStyle(fontSize: 11)),
+              const SizedBox(height: 4),
+              Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: DarbTheme.primaryBlue)),
+            ],
+          ),
         ),
       ),
     );
   }
 
   Widget _shortcutCard(String title, String sub, IconData icon, VoidCallback onTap) {
+    final bg = widget.isDarkMode ? DarbTheme.darkCard : DarbTheme.lightBlue;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(14),
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: DarbTheme.lightBlue,
+          color: bg,
           borderRadius: BorderRadius.circular(14),
+          border: widget.isDarkMode ? Border.all(color: Colors.white12) : null,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: DarbTheme.primaryBlue, size: 22),
+            Icon(icon, color: widget.isDarkMode ? DarbTheme.darkAccent : DarbTheme.primaryBlue, size: 22),
             const SizedBox(height: 6),
-            Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: DarbTheme.deepBlue)),
-            Text(sub, style: TextStyle(fontSize: 11, color: DarbTheme.textDark.withOpacity(0.75))),
+            Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            Text(sub, style: const TextStyle(fontSize: 11)),
           ],
         ),
       ),
@@ -275,11 +312,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildDashboard() {
     final completedTasks = _tasks.where((t) => t['is_completed'] == true).length;
+    final days = _remaining.inDays;
+    final hours = _remaining.inHours % 24;
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        // Hero Card (matching prototype)
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
@@ -303,6 +341,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             value: _tracks.any((t) => t['id'].toString() == _trackId) ? _trackId : null,
                             hint: Text(_trackName, style: const TextStyle(fontSize: 12, color: DarbTheme.deepBlue, fontWeight: FontWeight.bold)),
                             isDense: true,
+                            dropdownColor: Colors.white,
                             items: _tracks.map((t) {
                               return DropdownMenuItem<String>(
                                 value: t['id'].toString(),
@@ -324,7 +363,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(width: 10),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
                   color: Colors.white.withOpacity(0.14),
                   borderRadius: BorderRadius.circular(14),
@@ -333,11 +372,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Column(
                   children: [
                     const Text('للامتحان', style: TextStyle(color: DarbTheme.lightBlue, fontSize: 11)),
-                    Text(
-                      _daysToExam != null ? '$_daysToExam' : '--',
-                      style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
-                    ),
-                    const Text('يوماً', style: TextStyle(color: DarbTheme.lightBlue, fontSize: 11)),
+                    Text('$days', style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
+                    Text('يوم و $hours س', style: const TextStyle(color: DarbTheme.lightBlue, fontSize: 11)),
                   ],
                 ),
               ),
@@ -346,7 +382,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: 12),
 
-        // 4 Stats Row (matching prototype)
+        // 4 Stats Row
         Row(
           children: [
             Expanded(child: _statBox('الاختبارات', '$_solvedExamsCount')),
@@ -355,8 +391,26 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(width: 8),
             Expanded(child: _statBox('Offline', '${_cachedLessons.length}')),
             const SizedBox(width: 8),
-            Expanded(child: _statBox('للمزامنة', '${_pendingSync.length}')),
+            Expanded(child: _statBox('خطتي', 'مفتوحة', onTap: _openSchedule)),
           ],
+        ),
+        const SizedBox(height: 10),
+
+        // Weekly Challenge Banner
+        Card(
+          child: ListTile(
+            leading: const CircleAvatar(
+              backgroundColor: DarbTheme.lightBlue,
+              child: Icon(Icons.emoji_events_outlined, color: DarbTheme.primaryBlue),
+            ),
+            title: const Text('تحدي الأسبوع وإنجازاتك', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('اختبارات محلولة: $_solvedExamsCount • خطة حتى 2027/4/24'),
+            trailing: FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: DarbTheme.primaryBlue),
+              onPressed: _openSchedule,
+              child: const Text('خطتي'),
+            ),
+          ),
         ),
         const SizedBox(height: 10),
 
@@ -370,10 +424,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('المهام الدراسية اليومية', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: DarbTheme.deepBlue)),
+                    const Text('المهام الدراسية اليومية', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                     Chip(
-                      label: Text('$completedTasks / ${_tasks.length}', style: const TextStyle(fontSize: 11, color: DarbTheme.primaryBlue)),
-                      backgroundColor: DarbTheme.lightBlue,
+                      label: Text('$completedTasks / ${_tasks.length}', style: const TextStyle(fontSize: 11)),
                       visualDensity: VisualDensity.compact,
                     ),
                   ],
@@ -414,14 +467,14 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: 12),
 
-        // Core Services 2x2 Grid (matching prototype)
+        // Core Services 2x2 Grid
         Card(
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('الخدمات الأساسية', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: DarbTheme.deepBlue)),
+                const Text('الخدمات الأساسية', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                 const SizedBox(height: 10),
                 GridView.count(
                   crossAxisCount: 2,
@@ -431,7 +484,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   crossAxisSpacing: 10,
                   childAspectRatio: 1.55,
                   children: [
-                    _shortcutCard('أكاديمية دَرْب', 'المواد والملخصات', Icons.menu_book_outlined, () => setState(() => _tabIndex = 1)),
+                    _shortcutCard('أكاديمية دَرْب', '3 خانات وملفات PDF', Icons.menu_book_outlined, () => setState(() => _tabIndex = 1)),
                     _shortcutCard('محاكي الامتحان', 'اختبار بزمن وتصحيح', Icons.quiz_outlined, () => setState(() => _tabIndex = 2)),
                     _shortcutCard('البطاقات التعليمية', 'مراجعة متباعدة', Icons.style_outlined, () {
                       Navigator.of(context).push(
@@ -443,7 +496,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       );
                     }),
-                    _shortcutCard('طابور المزامنة', 'العمل دون إنترنت', Icons.offline_pin_outlined, () => setState(() => _tabIndex = 4)),
+                    _shortcutCard('خطتي والتذكيرات', 'جدول حتى 2027/4/24', Icons.calendar_month_outlined, _openSchedule),
                   ],
                 ),
               ],

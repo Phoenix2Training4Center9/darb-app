@@ -25,7 +25,7 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Ensure Android platform files & DARB app icon
+      - name: Ensure Android platform files, icon & notification config
         working-directory: apps/student_app
         run: |
           if [ ! -d "android" ]; then
@@ -37,6 +37,30 @@ jobs:
             cp -r assets/android_icons/mipmap-* android/app/src/main/res/
           fi
           sed -i 's/android:label="darb_student"/android:label="دَرْب | DARB"/' android/app/src/main/AndroidManifest.xml
+          python3 - << 'PY'
+          import pathlib
+          # Add POST_NOTIFICATIONS permission
+          mf = pathlib.Path('android/app/src/main/AndroidManifest.xml')
+          txt = mf.read_text()
+          if 'POST_NOTIFICATIONS' not in txt:
+              txt = txt.replace('<application', '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <application', 1)
+              mf.write_text(txt)
+          # Enable coreLibraryDesugaring for flutter_local_notifications
+          kts = pathlib.Path('android/app/build.gradle.kts')
+          gr = pathlib.Path('android/app/build.gradle')
+          if kts.exists():
+              s = kts.read_text()
+              if 'isCoreLibraryDesugaringEnabled' not in s:
+                  s = s.replace('compileOptions {', 'compileOptions {\n        isCoreLibraryDesugaringEnabled = true', 1)
+                  s += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")\n}\n'
+                  kts.write_text(s)
+          elif gr.exists():
+              s = gr.read_text()
+              if 'coreLibraryDesugaringEnabled' not in s:
+                  s = s.replace('compileOptions {', 'compileOptions {\n        coreLibraryDesugaringEnabled true', 1)
+                  s += '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.0.4"\n}\n'
+                  gr.write_text(s)
+          PY
 
       - name: Install dependencies & build debug APK
         working-directory: apps/student_app
