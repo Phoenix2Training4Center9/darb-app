@@ -22,18 +22,33 @@ async function discoverGroqModels(apiKey: string): Promise<string[]> {
   }
 }
 
-async function callGemini(apiKey: string, model: string, systemInstruction: string, prompt: string): Promise<string | null> {
+async function callGemini(
+  apiKey: string,
+  model: string,
+  systemInstruction: string,
+  prompt: string,
+  imageBase64?: string
+): Promise<string | null> {
   try {
+    const parts: Array<Record<string, unknown>> = [{ text: prompt }];
+    if (imageBase64) {
+      parts.push({
+        inlineData: {
+          mimeType: 'image/jpeg',
+          data: imageBase64,
+        },
+      });
+    }
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        signal: AbortSignal.timeout(4500),
+        signal: AbortSignal.timeout(7000),
         body: JSON.stringify({
           system_instruction: { parts: [{ text: systemInstruction }] },
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.35, maxOutputTokens: 1000 },
+          contents: [{ role: 'user', parts }],
+          generationConfig: { temperature: 0.3, maxOutputTokens: 1200 },
         }),
       }
     );
@@ -45,23 +60,35 @@ async function callGemini(apiKey: string, model: string, systemInstruction: stri
   }
 }
 
-async function callGroq(apiKey: string, model: string, systemInstruction: string, prompt: string): Promise<{ text: string | null; err: string }> {
+async function callGroq(
+  apiKey: string,
+  model: string,
+  systemInstruction: string,
+  prompt: string,
+  imageBase64?: string
+): Promise<{ text: string | null; err: string }> {
   try {
+    const userContent = imageBase64
+      ? [
+          { type: 'text', text: prompt },
+          { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${imageBase64}` } },
+        ]
+      : prompt;
     const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
       },
-      signal: AbortSignal.timeout(5500),
+      signal: AbortSignal.timeout(6500),
       body: JSON.stringify({
         model,
         messages: [
           { role: 'system', content: systemInstruction },
-          { role: 'user', content: prompt },
+          { role: 'user', content: userContent },
         ],
-        temperature: 0.35,
-        max_tokens: 1000,
+        temperature: 0.3,
+        max_tokens: 1200,
       }),
     });
     if (!res.ok) {
@@ -96,10 +123,13 @@ export async function POST(req: NextRequest) {
     const rawMode = (body?.mode || 'tutor').toString();
     const mode = ['tutor', 'notebook', 'translate', 'irab'].includes(rawMode) ? rawMode : 'tutor';
     const subjectName = (body?.subject || '').toString().trim();
+    const imageBase64 = (body?.image_base64 || '').toString().trim() || undefined;
 
-    if (!prompt) {
-      return NextResponse.json({ error: 'يرجى كتابة سؤالك أو النص أولاً.' }, { status: 400 });
+    if (!prompt && !imageBase64) {
+      return NextResponse.json({ error: 'يرجى كتابة سؤالك أو إرفاق صورة أولاً.' }, { status: 400 });
     }
+
+    const effectivePrompt = prompt || 'حلّل هذه الصورة واشرح المسألة أو السؤال خطوة بخطوة وفق المنهج السوداني.';
 
     const startOfDay = new Date();
     startOfDay.setUTCHours(0, 0, 0, 0);
@@ -127,36 +157,49 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const sudanFormulaRule =
+      'قاعدة صارمة للمنهج السوداني: اكتب جميع قوانين الرياضيات والفيزياء ورموزها وأرقامها باللغة العربية والأرقام العربية الهندية (مثل: ق = ك × جـ، ف = ع₀ ن + ½ جـ ن²، س، ص، ٠ ١ ٢ ٣ ٤ ٥ ٦ ٧ ٨ ٩) ولا تستخدم الرموز الإنجليزية في القوانين أبداً إلا في مادة اللغة الإنجليزية. تجنب الجداول العريضة واستخدم عناوين (##) ونقاطاً واضحة تناسب شاشة الهاتف.';
+
     let systemInstruction = '';
     if (mode === 'notebook') {
       systemInstruction =
-        'أنت مساعد دفتر المعرفة في منصة دَرْب التعليمية. حلّل النص الذي يرسله الطالب فقط، واستخرج منه الملخص أو التعريفات أو القوانين أو الأسئلة التدريبية بدقة دون اختلاق معلومات. اكتب بالعربية الفصحى المبسطة.';
+        `أنت مساعد دفتر المعرفة في منصة دَرْب التعليمية. حلّل النص الذي يرسله الطالب فقط، واستخرج منه الملخص أو التعريفات أو القوانين أو الأسئلة التدريبية بدقة دون اختلاق معلومات. اكتب بالعربية الفصحى المبسطة في أقسام واضحة بعناوين (##) ونقاط منظمة. ${sudanFormulaRule}`;
     } else if (mode === 'translate') {
       systemInstruction =
-        'أنت المترجم الأكاديمي في منصة دَرْب لطلاب الشهادة السودانية. ترجم النص بدقة واحترافية (من الإنجليزية إلى العربية أو العكس حسب لغة النص)، ثم أضف تحت الترجمة: 1) زمن الجملة أو نوع التركيب، 2) شرح أهم 3 مفردات صعبة في النص.';
+        'أنت المترجم الأكاديمي في منصة دَرْب لطلاب الشهادة السودانية. نسّق إجابتك دائماً في 3 أقسام واضحة بدون جداول:\n## الترجمة\n(النص المترجم بدقة)\n## زمن الجملة والتركيب\n(توضيح موجز)\n## أهم المفردات\n- الكلمة: المعنى والشرح المختصر (أهم 3 كلمات فقط).';
     } else if (mode === 'irab') {
       systemInstruction =
-        'أنت أستاذ النحو والإعراب في منصة دَرْب لطلاب الشهادة السودانية. أعرب الجملة التي يدخلها الطالب إعراباً تفصيلياً دقيقاً كلمةً بكلمة (نوع الكلمة، موقعها الإعرابي، حالتها، علامة الإعراب، والتفسير النحوي)، مع بيان محل الجمل من الإعراب إن وجدت، بأسلوب منظم وواضح.';
+        'أنت أستاذ النحو والإعراب في منصة دَرْب لطلاب الشهادة السودانية. أعرب الجملة التي يدخلها الطالب إعراباً نحوياً دقيقاً ومنظماً بدون جداول، بهذا التنسيق:\n## الجملة المشكولة\n(الجملة مضبوطة بالشكل)\n## الإعراب التفصيلي\n- **الكلمة**: الإعراب الكامل (نوعها، موقعها، حالتها، علامة الإعراب وسببها).\n## محل الجمل من الإعراب (إن وجد)\nتوضيح مختصر ودقيق. التزم بقواعد النحو العربي الأصيل.';
     } else {
       const subScope = subjectName ? `في مادة (${subjectName}) ` : '';
       systemInstruction =
-        `أنت المعلم الذكي في منصة دَرْب لطلاب الشهادة السودانية ${subScope}. التزم التزاماً تاماً بالمنهج السوداني المقرر، واشرح بالعربية الفصحى المبسطة بخطوات منظمة مع الأدلة أو القوانين والأمثلة التوضيحية. إذا كان السؤال خارج المنهج نبه الطالب بلطف. لا تختلق مصادر.`;
+        `أنت المعلم الذكي في منصة دَرْب لطلاب الشهادة السودانية ${subScope}. التزم التزاماً تاماً بالمنهج السوداني المقرر، واشرح بالعربية الفصحى السليمة بخطوات منظمة وعناوين واضحة (##) ونقاط مرتبة مع الأدلة أو القوانين والأمثلة التوضيحية. ${sudanFormulaRule} إذا كان السؤال خارج المنهج نبّه الطالب بلطف.`;
     }
 
     let reply: string | null = null;
     let lastErr = '';
-    if (groqKey) {
-      const candidates = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
+
+    if (imageBase64 && geminiKey) {
+      for (const m of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
+        reply = await callGemini(geminiKey, m, systemInstruction, effectivePrompt, imageBase64);
+        if (reply) break;
+      }
+    }
+
+    if (!reply && groqKey) {
+      const candidates = imageBase64
+        ? ['llama-3.2-11b-vision-preview', 'llama-3.2-90b-vision-preview']
+        : ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
       for (const gm of candidates) {
-        const g = await callGroq(groqKey, gm, systemInstruction, prompt);
+        const g = await callGroq(groqKey, gm, systemInstruction, effectivePrompt, imageBase64);
         if (g.text) { reply = g.text; break; }
         lastErr = g.err;
       }
-      if (!reply) {
+      if (!reply && !imageBase64) {
         const discovered = await discoverGroqModels(groqKey);
         for (const gm of discovered) {
           if (candidates.includes(gm)) continue;
-          const g = await callGroq(groqKey, gm, systemInstruction, prompt);
+          const g = await callGroq(groqKey, gm, systemInstruction, effectivePrompt);
           if (g.text) { reply = g.text; break; }
           lastErr = g.err;
         }
@@ -164,7 +207,7 @@ export async function POST(req: NextRequest) {
     }
     if (!reply && geminiKey) {
       for (const m of ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash']) {
-        reply = await callGemini(geminiKey, m, systemInstruction, prompt);
+        reply = await callGemini(geminiKey, m, systemInstruction, effectivePrompt, imageBase64);
         if (reply) break;
       }
     }
@@ -179,13 +222,13 @@ export async function POST(req: NextRequest) {
     const dbMode = mode === 'notebook' ? 'notebook' : 'tutor';
     const { data: conv } = await supabase
       .from('ai_conversations')
-      .insert({ student_id: user.id, mode: dbMode, title: prompt.slice(0, 60) })
+      .insert({ student_id: user.id, mode: dbMode, title: effectivePrompt.slice(0, 60) })
       .select('id')
       .single();
 
     if (conv?.id) {
       await supabase.from('ai_messages').insert([
-        { conversation_id: conv.id, student_id: user.id, sender: 'student', content: prompt },
+        { conversation_id: conv.id, student_id: user.id, sender: 'student', content: effectivePrompt },
         { conversation_id: conv.id, student_id: user.id, sender: 'assistant', content: reply },
       ]);
     }

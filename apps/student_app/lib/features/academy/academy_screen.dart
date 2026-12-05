@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/offline/local_db.dart';
 import '../../core/theme/darb_theme.dart';
+import '../../core/widgets/formatted_ai_view.dart';
 import '../ai_tutor/ai_tutor_screen.dart';
 import '../flashcards/flashcards_screen.dart';
 
@@ -333,6 +334,29 @@ class _SubjectUnitsScreenState extends State<SubjectUnitsScreen> {
                   ),
                   const SizedBox(height: 12),
 
+                  // Offline Save + Podcast Row
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _downloadAllOffline,
+                          icon: const Icon(Icons.download_for_offline_rounded, size: 18),
+                          label: const Text('حفظ المادة للأوفلاين', style: TextStyle(fontSize: 12)),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(backgroundColor: DarbTheme.deepBlue),
+                          onPressed: _openPodcastPlayer,
+                          icon: const Icon(Icons.headphones_rounded, size: 18),
+                          label: const Text('وضع البودكاست', style: TextStyle(fontSize: 12)),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
                   // Info Banner
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -570,6 +594,58 @@ class _SubjectUnitsScreenState extends State<SubjectUnitsScreen> {
     );
   }
 
+  Future<void> _downloadAllOffline() async {
+    int count = 0;
+    for (final u in _units) {
+      final lessons = List<Map<String, dynamic>>.from(u['lessons'] ?? []);
+      for (final l in lessons) {
+        await LocalDb.saveLessonOffline(
+          id: l['id'].toString(),
+          subjectName: widget.subjectName,
+          titleAr: l['title_ar']?.toString() ?? '',
+          contentMd: l['content_md']?.toString() ?? '',
+          summaryMd: l['summary_md']?.toString() ?? '',
+        );
+        count++;
+      }
+    }
+    try {
+      final mcqs = await Supabase.instance.client
+          .from('questions')
+          .select('id, stem_ar, difficulty, question_options(id, label, option_text_ar, sort_order)')
+          .eq('subject_id', widget.subjectId)
+          .eq('is_published', true);
+      final formatted = List<Map<String, dynamic>>.from(mcqs).map((q) => {
+            'id': q['id'],
+            'question_text': q['stem_ar'],
+            'options': q['question_options'] ?? [],
+            'difficulty': q['difficulty'] ?? 'medium',
+          }).toList();
+      await LocalDb.saveMcqsOffline(widget.subjectId, formatted);
+    } catch (_) {}
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تم حفظ $count درساً وأسئلة المادة للعمل بدون إنترنت بنجاح')),
+      );
+    }
+  }
+
+  void _openPodcastPlayer() {
+    final allLessons = <Map<String, dynamic>>[];
+    for (final u in _units) {
+      allLessons.addAll(List<Map<String, dynamic>>.from(u['lessons'] ?? []));
+    }
+    if (allLessons.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('لا توجد دروس متاحة للاستماع بعد')));
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => _SubjectPodcastScreen(subjectName: widget.subjectName, lessons: allLessons),
+      ),
+    );
+  }
+
   Widget _heroStatChip(IconData icon, String label) {
     return Expanded(
       child: Container(
@@ -636,6 +712,14 @@ class _LessonReaderScreenState extends State<LessonReaderScreen> {
     super.initState();
     _completed = widget.isCompleted;
     _initTts();
+    _saveLastLesson();
+  }
+
+  Future<void> _saveLastLesson() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('last_lesson_title', widget.title);
+    await prefs.setString('last_lesson_subject', widget.subjectName);
+    await prefs.setString('last_lesson_id', widget.lessonId);
   }
 
   Future<void> _initTts() async {
@@ -915,6 +999,129 @@ class _LessonReaderScreenState extends State<LessonReaderScreen> {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+
+class _SubjectPodcastScreen extends StatefulWidget {
+  final String subjectName;
+  final List<Map<String, dynamic>> lessons;
+  const _SubjectPodcastScreen({required this.subjectName, required this.lessons});
+
+  @override
+  State<_SubjectPodcastScreen> createState() => _SubjectPodcastScreenState();
+}
+
+class _SubjectPodcastScreenState extends State<_SubjectPodcastScreen> {
+  final FlutterTts _tts = FlutterTts();
+  int _index = 0;
+  bool _playing = false;
+  double _rate = 0.46;
+
+  @override
+  void initState() {
+    super.initState();
+    _tts.setLanguage('ar-SA');
+    _tts.setCompletionHandler(() {
+      if (!mounted) return;
+      if (_index + 1 < widget.lessons.length) {
+        setState(() => _index++);
+        _speakCurrent();
+      } else {
+        setState(() => _playing = false);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _tts.stop();
+    super.dispose();
+  }
+
+  Future<void> _speakCurrent() async {
+    final l = widget.lessons[_index];
+    final title = l['title_ar']?.toString() ?? '';
+    final summary = (l['summary_md']?.toString() ?? '').trim();
+    final content = (l['content_md']?.toString() ?? '').trim();
+    final body = (summary.isNotEmpty ? summary : content).replaceAll('**', '').replaceAll('#', '');
+    await _tts.setLanguage('ar-SA');
+    await _tts.setSpeechRate(_rate);
+    setState(() => _playing = true);
+    await _tts.speak('$title. $body');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = widget.lessons[_index];
+    return Scaffold(
+      appBar: AppBar(title: Text('بودكاست — ${widget.subjectName}')),
+      body: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(colors: [DarbTheme.deepBlue, DarbTheme.primaryBlue]),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Column(
+                children: [
+                  const Icon(Icons.headphones_rounded, color: Colors.white, size: 52),
+                  const SizedBox(height: 10),
+                  Text('الدرس ${_index + 1} من ${widget.lessons.length}', style: const TextStyle(color: Colors.amberAccent)),
+                  const SizedBox(height: 6),
+                  Text(l['title_ar']?.toString() ?? '', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.skip_previous_rounded, color: Colors.white, size: 36),
+                        onPressed: _index > 0 ? () { _tts.stop(); setState(() => _index--); _speakCurrent(); } : null,
+                      ),
+                      const SizedBox(width: 12),
+                      CircleAvatar(
+                        radius: 30,
+                        backgroundColor: Colors.white,
+                        child: IconButton(
+                          icon: Icon(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: DarbTheme.deepBlue, size: 34),
+                          onPressed: () {
+                            if (_playing) {
+                              _tts.stop();
+                              setState(() => _playing = false);
+                            } else {
+                              _speakCurrent();
+                            }
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      IconButton(
+                        icon: const Icon(Icons.skip_next_rounded, color: Colors.white, size: 36),
+                        onPressed: _index + 1 < widget.lessons.length ? () { _tts.stop(); setState(() => _index++); _speakCurrent(); } : null,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Expanded(
+              child: SingleChildScrollView(
+                child: FormattedAiView(
+                  content: (l['summary_md']?.toString() ?? '').trim().isNotEmpty
+                      ? l['summary_md'].toString()
+                      : (l['content_md']?.toString() ?? ''),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

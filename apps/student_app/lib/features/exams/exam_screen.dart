@@ -37,6 +37,21 @@ class _ExamScreenState extends State<ExamScreen> {
         });
       }
     } catch (_) {
+      final cached = await LocalDb.getCachedMcqs(widget.subjectId);
+      if (cached.isNotEmpty && mounted) {
+        final mapped = cached.map((q) => {
+              'id': q['id'],
+              'stem_ar': q['question_text'],
+              'difficulty': q['difficulty'],
+              'question_options': q['options'],
+            }).toList();
+        setState(() {
+          _questions = mapped.take(widget.questionLimit).toList();
+          _secondsLeft = (_questions.length * 45).clamp(300, 7200);
+          _loading = false;
+        });
+        return;
+      }
       if (mounted) setState(() => _loading = false);
     }
   }
@@ -333,6 +348,12 @@ class _QuizRunnerScreenState extends State<QuizRunnerScreen> {
       final data = await query;
       final list = List<Map<String, dynamic>>.from(data)..shuffle();
       final taken = list.take(widget.questionLimit).toList();
+      await LocalDb.saveMcqsOffline(widget.subjectId, taken.map((q) => {
+            'id': q['id'],
+            'question_text': q['stem_ar'],
+            'options': q['question_options'] ?? [],
+            'difficulty': q['difficulty'] ?? 'medium',
+          }).toList());
 
       if (mounted) {
         setState(() {
@@ -373,8 +394,29 @@ class _QuizRunnerScreenState extends State<QuizRunnerScreen> {
         'p_client_event_uuid': eventUuid,
         'p_answers': answersPayload,
       });
+      final gRes = Map<String, dynamic>.from(res as Map);
+      final details = (gRes['details'] as List?) ?? [];
+      for (final d in details) {
+        if (d is Map && d['is_correct'] == false) {
+          final qid = d['question_id']?.toString() ?? '';
+          final qMatch = _questions.firstWhere((q) => q['id'].toString() == qid, orElse: () => <String, dynamic>{});
+          if (qMatch.isNotEmpty) {
+            final opts = List<Map<String, dynamic>>.from(qMatch['question_options'] ?? []);
+            final selId = _selected[qid] ?? '';
+            final chosenIdx = opts.indexWhere((o) => o['id'].toString() == selId);
+            await LocalDb.saveMistake(
+              questionId: qid,
+              subjectId: widget.subjectId,
+              subjectName: widget.subjectName,
+              questionText: qMatch['stem_ar']?.toString() ?? '',
+              options: opts.map((o) => '${o['label']}. ${o['option_text_ar']}').toList(),
+              chosenIndex: chosenIdx,
+            );
+          }
+        }
+      }
       setState(() {
-        _gradingResult = Map<String, dynamic>.from(res as Map);
+        _gradingResult = gRes;
         _submitting = false;
       });
     } catch (_) {

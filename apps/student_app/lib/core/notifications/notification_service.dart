@@ -69,6 +69,42 @@ class NotificationService {
     );
   }
 
+  static Future<void> scheduleFajrSmartAlarm(int hour, int minute, String title) async {
+    await requestPermission();
+    final now = tz.TZDateTime.now(tz.local);
+    var scheduled = tz.TZDateTime(tz.local, now.year, now.month, now.day, hour, minute);
+    if (scheduled.isBefore(now)) {
+      scheduled = scheduled.add(const Duration(days: 1));
+    }
+    const details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        'darb_smart_alarm',
+        'منبه الفجر والمذاكرة الذكي',
+        channelDescription: 'تنبيهات منبه الفجر والاستيقاظ المبكر في منصة دَرْب',
+        importance: Importance.max,
+        priority: Priority.max,
+        playSound: true,
+        enableVibration: true,
+        fullScreenIntent: true,
+      ),
+    );
+    await _plugin.zonedSchedule(
+      2001,
+      'دَرْب | منبه الاستيقاظ الذكي ⏰',
+      title,
+      scheduled,
+      details,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+      matchDateTimeComponents: DateTimeComponents.time,
+    );
+  }
+
+  static Future<void> cancelSmartAlarm() async {
+    await init();
+    await _plugin.cancel(2001);
+  }
+
   static Future<void> cancelAll() async {
     await init();
     await _plugin.cancelAll();

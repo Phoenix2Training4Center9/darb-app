@@ -39,13 +39,36 @@ jobs:
           sed -i 's/android:label="darb_student"/android:label="دَرْب | DARB"/' android/app/src/main/AndroidManifest.xml
           python3 - << 'PY'
           import pathlib
-          # Add POST_NOTIFICATIONS permission
           mf = pathlib.Path('android/app/src/main/AndroidManifest.xml')
           txt = mf.read_text()
-          if 'POST_NOTIFICATIONS' not in txt:
-              txt = txt.replace('<application', '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <application', 1)
-              mf.write_text(txt)
-          # Enable coreLibraryDesugaring for flutter_local_notifications
+          perms = [
+              '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
+              '<uses-permission android:name="android.permission.VIBRATE"/>',
+              '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>',
+          ]
+          for p in perms:
+              if p not in txt:
+                  txt = txt.replace('<application', f'{p}\n    <application', 1)
+          mf.write_text(txt)
+
+          # Replace black/white native launch background with DARB Deep Blue (#123B63)
+          bg_xml = '''<?xml version="1.0" encoding="utf-8"?>
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item>
+                  <color android:color="#123B63"/>
+              </item>
+              <item>
+                  <bitmap
+                      android:gravity="center"
+                      android:src="@mipmap/ic_launcher"/>
+              </item>
+          </layer-list>
+          '''
+          for d in ['android/app/src/main/res/drawable', 'android/app/src/main/res/drawable-v21']:
+              p = pathlib.Path(d)
+              p.mkdir(parents=True, exist_ok=True)
+              (p / 'launch_background.xml').write_text(bg_xml)
+
           kts = pathlib.Path('android/app/build.gradle.kts')
           gr = pathlib.Path('android/app/build.gradle')
           if kts.exists():

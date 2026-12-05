@@ -10,6 +10,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/theme/darb_theme.dart';
+import '../../core/widgets/formatted_ai_view.dart';
 
 const String _aiEndpoint = 'https://darb-app-five.vercel.app/api/ai';
 
@@ -75,7 +76,7 @@ class _AiTranslateScreenState extends State<AiTranslateScreen> {
           ),
           if (_result.isNotEmpty) ...[
             const SizedBox(height: 16),
-            Card(child: Padding(padding: const EdgeInsets.all(16), child: SelectableText(_result, style: const TextStyle(fontSize: 15, height: 1.6)))),
+            Card(child: Padding(padding: const EdgeInsets.all(16), child: FormattedAiView(content: _result))),
           ],
         ],
       ),
@@ -128,7 +129,7 @@ class _IrabScreenState extends State<IrabScreen> {
           ),
           if (_result.isNotEmpty) ...[
             const SizedBox(height: 16),
-            Card(child: Padding(padding: const EdgeInsets.all(16), child: SelectableText(_result, style: const TextStyle(fontSize: 15, height: 1.7)))),
+            Card(child: Padding(padding: const EdgeInsets.all(16), child: FormattedAiView(content: _result))),
           ],
         ],
       ),

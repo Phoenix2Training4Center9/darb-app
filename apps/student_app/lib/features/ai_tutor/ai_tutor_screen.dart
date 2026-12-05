@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/theme/darb_theme.dart';
+import '../../core/widgets/formatted_ai_view.dart';
 
 class AiTutorScreen extends StatefulWidget {
   final String? subjectName;
@@ -15,23 +17,41 @@ class AiTutorScreen extends StatefulWidget {
 class _AiTutorScreenState extends State<AiTutorScreen> {
   static const String _endpoint = 'https://darb-app-five.vercel.app/api/ai';
   final _ctrl = TextEditingController();
+  final _picker = ImagePicker();
   final List<Map<String, String>> _messages = [
     {
       'sender': 'assistant',
-      'text': 'أهلاً بك! أنا معلم دَرْب الذكي. اسألني في أي مادة أو الصق ملخصاً في وضع "دفتر المعرفة" لألخصه وأصنع لك أسئلة تدريبية.',
+      'text': '## أهلاً بك في المدرس الذكي\nاسألني في أي مادة من المنهج السوداني، أو صوّر مسألة بالكاميرا، أو الصق ملخصاً في وضع **دفتر المعرفة** لألخصه وأصنع لك أسئلة تدريبية.',
     }
   ];
   String _mode = 'tutor';
   bool _sending = false;
   int? _remaining;
+  String? _pendingImageBase64;
+
+  Future<void> _pickImage(ImageSource source) async {
+    try {
+      final file = await _picker.pickImage(source: source, imageQuality: 70, maxWidth: 1200);
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (mounted) {
+        setState(() => _pendingImageBase64 = base64Encode(bytes));
+      }
+    } catch (_) {}
+  }
 
   Future<void> _send([String? quickPrompt]) async {
     final text = (quickPrompt ?? _ctrl.text).trim();
-    if (text.isEmpty || _sending) return;
+    final img = _pendingImageBase64;
+    if ((text.isEmpty && img == null) || _sending) return;
     if (quickPrompt == null) _ctrl.clear();
 
     setState(() {
-      _messages.add({'sender': 'student', 'text': text});
+      _messages.add({
+        'sender': 'student',
+        'text': img != null ? (text.isEmpty ? '📷 [صورة مسألة للتحليل والحل]' : '📷 $text') : text,
+      });
+      _pendingImageBase64 = null;
       _sending = true;
     });
 
@@ -45,13 +65,20 @@ class _AiTutorScreenState extends State<AiTutorScreen> {
         return;
       }
 
+      final payload = <String, dynamic>{
+        'prompt': text.isEmpty ? 'حلّل هذه الصورة واشرح الحل خطوة بخطوة بالمنهج السوداني' : text,
+        'mode': _mode,
+        'subject': widget.subjectName ?? '',
+      };
+      if (img != null) payload['image_base64'] = img;
+
       final res = await http.post(
         Uri.parse(_endpoint),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $token',
         },
-        body: jsonEncode({'prompt': text, 'mode': _mode, 'subject': widget.subjectName ?? ''}),
+        body: jsonEncode(payload),
       );
 
       final data = jsonDecode(res.body) as Map<String, dynamic>;
@@ -76,6 +103,7 @@ class _AiTutorScreenState extends State<AiTutorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Column(
       children: [
         Padding(
@@ -104,9 +132,15 @@ class _AiTutorScreenState extends State<AiTutorScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
           child: Row(
             children: [
-              ActionChip(label: const Text('اشرح لي خطوة بخطوة'), onPressed: () => _send('اشرح لي قانون أوم خطوة بخطوة مع مثال بسيط')),
+              ActionChip(
+                avatar: const Icon(Icons.camera_alt_rounded, size: 16),
+                label: const Text('صوّر مسألة للحل'),
+                onPressed: () => _pickImage(ImageSource.camera),
+              ),
               const SizedBox(width: 6),
-              ActionChip(label: const Text('اختبرني بسؤال'), onPressed: () => _send('اطرح علي سؤالاً تدريبياً في الفيزياء ثم صحح إجابتي')),
+              ActionChip(label: const Text('اشرح لي خطوة بخطوة'), onPressed: () => _send('اشرح لي هذا القانون وفق المنهج السوداني بالعربية مع مثال بسيط')),
+              const SizedBox(width: 6),
+              ActionChip(label: const Text('اختبرني بسؤال'), onPressed: () => _send('اطرح علي سؤالاً تدريبياً في الشهادة السودانية ثم صحح إجابتي')),
             ],
           ),
         ),
@@ -118,49 +152,83 @@ class _AiTutorScreenState extends State<AiTutorScreen> {
               final m = _messages[i];
               final isMe = m['sender'] == 'student';
               return Align(
-                alignment: isMe ? Alignment.centerLeft : Alignment.centerRight,
+                alignment: isMe ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
                 child: Container(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.all(12),
-                  constraints: const BoxConstraints(maxWidth: 320),
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(14),
+                  constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.90),
                   decoration: BoxDecoration(
-                    color: isMe ? DarbTheme.primaryBlue : Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: isMe ? null : Border.all(color: const Color(0xFFDCEAF7)),
+                    color: isMe
+                        ? DarbTheme.primaryBlue
+                        : (isDark ? const Color(0xFF132940) : Colors.white),
+                    borderRadius: BorderRadius.circular(16),
+                    border: isMe ? null : Border.all(color: DarbTheme.primaryBlue.withValues(alpha: 0.2)),
                   ),
-                  child: Text(
-                    m['text'] ?? '',
-                    style: TextStyle(color: isMe ? Colors.white : DarbTheme.textDark, height: 1.5),
-                  ),
+                  child: isMe
+                      ? Text(m['text'] ?? '', style: const TextStyle(color: Colors.white, fontSize: 15, height: 1.5))
+                      : FormattedAiView(content: m['text'] ?? '', showCopyButton: i > 0),
                 ),
               );
             },
           ),
         ),
+        if (_pendingImageBase64 != null)
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: DarbTheme.primaryBlue.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.image_rounded, color: DarbTheme.primaryBlue, size: 20),
+                const SizedBox(width: 8),
+                const Expanded(child: Text('تم إرفاق صورة المسألة — أضف سؤالك أو اضغط إرسال', style: TextStyle(fontSize: 12))),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: () => setState(() => _pendingImageBase64 = null),
+                ),
+              ],
+            ),
+          ),
         if (_sending) const LinearProgressIndicator(minHeight: 2),
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _ctrl,
-                  minLines: 1,
-                  maxLines: 3,
-                  decoration: InputDecoration(
-                    hintText: _mode == 'notebook' ? 'الصق نص الدرس أو ملاحظاتك...' : 'اكتب سؤالك للمدرس الذكي...',
-                    border: const OutlineInputBorder(),
-                    isDense: true,
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: 'الكاميرا',
+                  icon: const Icon(Icons.camera_alt_rounded, color: DarbTheme.primaryBlue),
+                  onPressed: _sending ? null : () => _pickImage(ImageSource.camera),
+                ),
+                IconButton(
+                  tooltip: 'المعرض',
+                  icon: const Icon(Icons.photo_library_rounded, color: DarbTheme.primaryBlue),
+                  onPressed: _sending ? null : () => _pickImage(ImageSource.gallery),
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: _ctrl,
+                    minLines: 1,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      hintText: 'اكتب سؤالك هنا...',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              IconButton.filled(
-                style: IconButton.styleFrom(backgroundColor: DarbTheme.primaryBlue),
-                onPressed: _sending ? null : () => _send(),
-                icon: const Icon(Icons.send),
-              ),
-            ],
+                const SizedBox(width: 8),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: DarbTheme.primaryBlue),
+                  onPressed: _sending ? null : () => _send(),
+                  child: const Icon(Icons.send_rounded),
+                ),
+              ],
+            ),
           ),
         ),
       ],

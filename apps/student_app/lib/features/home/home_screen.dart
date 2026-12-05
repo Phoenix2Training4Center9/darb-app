@@ -8,8 +8,11 @@ import '../../core/theme/darb_theme.dart';
 import '../academy/academy_screen.dart';
 import '../ai_tutor/ai_tutor_screen.dart';
 import '../exams/exam_screen.dart';
-import '../flashcards/flashcards_screen.dart';
 import '../planner/study_schedule_screen.dart';
+import '../planner/daily_planner_screen.dart';
+import '../planner/revision_plan_screen.dart';
+import '../tools/better_version_screen.dart';
+import '../tools/smart_alarm_screen.dart';
 import '../tools/academic_tools_screen.dart';
 import '../tools/study_tools_screen.dart';
 
@@ -42,6 +45,8 @@ class _HomeScreenState extends State<HomeScreen> {
   int _solvedExamsCount = 0;
   int _studyMinutesToday = 0;
   int _gardenTrees = 0;
+  String _lastLessonTitle = '';
+  String _lastLessonSubject = '';
   List<Map<String, dynamic>> _tracks = [];
   List<Map<String, dynamic>> _cachedLessons = [];
   List<Map<String, dynamic>> _pendingSync = [];
@@ -81,6 +86,8 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _studyMinutesToday = prefs.getInt('study_minutes_today') ?? 0;
         _gardenTrees = prefs.getInt('garden_trees_count') ?? 0;
+        _lastLessonTitle = prefs.getString('last_lesson_title') ?? '';
+        _lastLessonSubject = prefs.getString('last_lesson_subject') ?? '';
       });
     }
   }
@@ -216,7 +223,31 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openGarden() {
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GardenChallengeScreen())).then((_) => _loadLocalCounters());
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BetterVersionScreen())).then((_) => _loadLocalCounters());
+  }
+
+  void _openDailyPlanner() {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DailyPlannerScreen())).then((_) => _loadLocalCounters());
+  }
+
+  void _openExamCountdown() {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => ExamCountdownHubScreen(examTarget: _examTarget, trackName: _trackName)));
+  }
+
+  void _openRevisionPlan() {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RevisionPlanScreen()));
+  }
+
+  void _openSmartAlarm() {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SmartAlarmScreen()));
+  }
+
+  void _openMistakeBank() {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MistakeBankScreen()));
+  }
+
+  void _openQuizChallenge() {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const QuizChallengeScreen()));
   }
 
   void _openTodayTasksSheet() {
@@ -229,7 +260,7 @@ class _HomeScreenState extends State<HomeScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('ورقة اليوم — مهام النهاردة', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+            const Text('مخطط اليوم — مهام اليوم', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
             const SizedBox(height: 10),
             Row(
               children: [
@@ -616,7 +647,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
                     ),
-                    onPressed: _openSchedule,
+                    onPressed: _openDailyPlanner,
                     icon: const Icon(Icons.play_arrow, size: 18),
                     label: const Text('ابدأ اليوم', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                   ),
@@ -724,7 +755,7 @@ class _HomeScreenState extends State<HomeScreen> {
             _sectionCard('منهجي', 'المواد والدروس والملخصات', Icons.menu_book_rounded, () => setState(() => _tabIndex = 1)),
             _sectionCard('الواجب والامتحانات', 'اختبارات الأبواب والكتاب', Icons.quiz_rounded, () => setState(() => _tabIndex = 2)),
             _sectionCard('الحفظ والمراجعة', 'بطاقات التكرار المتباعد', Icons.style_rounded, () {
-              Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: const Text('البطاقات التعليمية')), body: const FlashcardsScreen())));
+              _openRevisionPlan();
             }),
             _sectionCard('الشرح والفهم', 'اسأل المعلم الذكي', Icons.lightbulb_outline, () => setState(() => _tabIndex = 3)),
           ],
@@ -813,7 +844,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text('مهام النهاردة ($completedTasks/${_tasks.length})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                              Text('مهام اليوم ($completedTasks/${_tasks.length})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                               const Text('+ ضيف', style: TextStyle(color: DarbTheme.primaryBlue, fontWeight: FontWeight.bold, fontSize: 12)),
                             ],
                           ),
@@ -831,7 +862,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             color: Colors.amber.withOpacity(0.16),
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: const Text('ميعاد امتحانك', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                          child: const Text('موعد امتحانك', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
                         ),
                       ),
                     ),
@@ -849,9 +880,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     _planMiniBtn('رفيق المذاكرة', Icons.sentiment_satisfied_alt, () => setState(() => _tabIndex = 3)),
                     _planMiniBtn('نسخة أفضل', Icons.spa_outlined, _openGarden),
                     _planMiniBtn('جدول مذاكرة', Icons.calendar_today, _openSchedule),
-                    _planMiniBtn('ورقة اليوم', Icons.edit_calendar, _openTodayTasksSheet),
-                    _planMiniBtn('خطة المراجعة', Icons.nightlight_outlined, () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: const Text('البطاقات التعليمية')), body: const FlashcardsScreen())))),
-                    _planMiniBtn('منبه الامتحان', Icons.alarm, _openSchedule),
+                    _planMiniBtn('مخطط اليوم', Icons.edit_calendar, _openDailyPlanner),
+                    _planMiniBtn('خطة المراجعة', Icons.nightlight_outlined, _openRevisionPlan),
+                    _planMiniBtn('منبه الفجر', Icons.alarm, _openSmartAlarm),
                     _planMiniBtn('ملاحظاتي', Icons.menu_book_outlined, () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SmartNotesScreen()))),
                     _planMiniBtn('الكل', Icons.apps, _openAllPlanHub),
                   ],
@@ -862,7 +893,39 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: 10),
 
-        // Garden 31-Day Challenge Banner (Distinct from خطتي!)
+        if (_lastLessonTitle.isNotEmpty) ...[
+          Card(
+            color: widget.isDarkMode ? const Color(0xFF132D46) : const Color(0xFFEAF3FB),
+            child: ListTile(
+              leading: const CircleAvatar(backgroundColor: DarbTheme.primaryBlue, child: Icon(Icons.play_circle_fill_rounded, color: Colors.white)),
+              title: Text('أكمل مذاكرتك: $_lastLessonTitle', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+              subtitle: Text('المادة: $_lastLessonSubject', style: const TextStyle(fontSize: 12)),
+              trailing: const Icon(Icons.arrow_forward_ios, size: 15),
+              onTap: () => setState(() => _tabIndex = 1),
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _openMistakeBank,
+                icon: const Icon(Icons.error_outline_rounded, color: Colors.red, size: 18),
+                label: const Text('بنك الأخطاء', style: TextStyle(fontSize: 12.5)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _openQuizChallenge,
+                icon: const Icon(Icons.bolt_rounded, color: Colors.amber, size: 18),
+                label: const Text('تحدّي 1 ضد 1', style: TextStyle(fontSize: 12.5)),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
         Card(
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
@@ -873,15 +936,27 @@ class _HomeScreenState extends State<HomeScreen> {
               backgroundColor: Colors.green.withOpacity(0.15),
               child: const Text('🌱', style: TextStyle(fontSize: 20)),
             ),
-            title: const Text('تحدي حديقتي (31 يوماً)', style: TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text('أشجارك المزروعة: $_gardenTrees 🌳 • مستوى ${(_gardenTrees ~/ 5) + 1}'),
+            title: const Text('نسخة أفضل — حديقتي وزادك الإيماني', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+            subtitle: Text('أشجارك: $_gardenTrees 🌳 • الورد والأذكار والمساحة الخاصة'),
             trailing: FilledButton(
               style: FilledButton.styleFrom(backgroundColor: Colors.green),
               onPressed: _openGarden,
-              child: const Text('حديقتي'),
+              child: const Text('افتح'),
             ),
+            onTap: _openGarden,
           ),
         ),
+        if (_pendingSync.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Card(
+            color: Colors.orange.withOpacity(0.12),
+            child: ListTile(
+              leading: const Icon(Icons.sync_problem_rounded, color: Colors.orange),
+              title: Text('وضع أوفلاين: ${_pendingSync.length} نتائج بانتظار المزامنة', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+              trailing: TextButton(onPressed: _syncNow, child: const Text('مزامنة')),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -955,11 +1030,11 @@ class _AllPlanHubScreenState extends State<_AllPlanHubScreen> {
   Widget build(BuildContext context) {
     final items = [
       {'cat': 'organize', 'title': 'رفيق المذاكرة', 'sub': 'حد يذاكر معاك ويشرح لك', 'icon': Icons.sentiment_satisfied_alt, 'tap': widget.onOpenAi},
-      {'cat': 'habits', 'title': 'نسخة أفضل (حديقتي)', 'sub': 'لما تبقى متضايق أو تتابع عاداتك', 'icon': Icons.spa_outlined, 'tap': widget.onOpenGarden},
+      {'cat': 'habits', 'title': 'نسخة أفضل (حديقتي)', 'sub': 'حاسب نفسك، مصروفي، فضفضة، والورد والأذكار', 'icon': Icons.spa_outlined, 'tap': widget.onOpenGarden},
       {'cat': 'organize', 'title': 'أنشئ جدول مذاكرة', 'sub': 'جدول الأسبوع بموادك وتذكيراته', 'icon': Icons.calendar_month, 'tap': widget.onOpenSchedule},
-      {'cat': 'today', 'title': 'ورقة اليوم', 'sub': 'هدفك وأهدافك ومهام النهاردة', 'icon': Icons.edit_calendar, 'tap': widget.onOpenTasks},
-      {'cat': 'organize', 'title': 'خطة المراجعة', 'sub': 'بطاقات الحفظ المتباعدة', 'icon': Icons.nightlight_outlined, 'tap': () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: const Text('البطاقات التعليمية')), body: const FlashcardsScreen())))},
-      {'cat': 'today', 'title': 'منبه الامتحان', 'sub': 'تذكيرات الجلسات حتى 2027/4/24', 'icon': Icons.alarm, 'tap': widget.onOpenSchedule},
+      {'cat': 'today', 'title': 'مخطط اليوم', 'sub': 'هدفك اليومي وأهم ثلاثة أهداف ومهامك', 'icon': Icons.edit_calendar, 'tap': () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DailyPlannerScreen()))},
+      {'cat': 'organize', 'title': 'خطة المراجعة', 'sub': 'المراجعة المتباعدة وبنك الأخطاء', 'icon': Icons.nightlight_outlined, 'tap': () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RevisionPlanScreen()))},
+      {'cat': 'today', 'title': 'منبه الفجر والامتحان', 'sub': 'منبه قبل الفجر بتحدي رياضي أو حركي', 'icon': Icons.alarm, 'tap': () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SmartAlarmScreen()))},
       {'cat': 'organize', 'title': 'ملاحظاتي الذكية', 'sub': 'ملخصاتك وقواعدك المحفوظة', 'icon': Icons.menu_book_outlined, 'tap': () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SmartNotesScreen()))},
       {'cat': 'habits', 'title': 'تقدمي الأسبوعي', 'sub': 'ساعات التركيز والأشجار المزروعة', 'icon': Icons.trending_up, 'tap': widget.onOpenGarden},
     ];
