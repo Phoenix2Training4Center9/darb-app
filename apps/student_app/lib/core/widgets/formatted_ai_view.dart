@@ -20,7 +20,7 @@ class FormattedAiView extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = accentColor ?? DarbTheme.primaryBlue;
-    final baseColor = isDark ? const Color(0xFFEAF3FB) : DarbTheme.inkText;
+    final baseColor = isDark ? const Color(0xFFEAF3FB) : const Color(0xFF17324D);
     final blocks = _parseBlocks(content);
 
     return Column(

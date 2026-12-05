@@ -37,21 +37,6 @@ class _ExamScreenState extends State<ExamScreen> {
         });
       }
     } catch (_) {
-      final cached = await LocalDb.getCachedMcqs(widget.subjectId);
-      if (cached.isNotEmpty && mounted) {
-        final mapped = cached.map((q) => {
-              'id': q['id'],
-              'stem_ar': q['question_text'],
-              'difficulty': q['difficulty'],
-              'question_options': q['options'],
-            }).toList();
-        setState(() {
-          _questions = mapped.take(widget.questionLimit).toList();
-          _secondsLeft = (_questions.length * 45).clamp(300, 7200);
-          _loading = false;
-        });
-        return;
-      }
       if (mounted) setState(() => _loading = false);
     }
   }
@@ -372,6 +357,21 @@ class _QuizRunnerScreenState extends State<QuizRunnerScreen> {
         }
       }
     } catch (_) {
+      final cached = await LocalDb.getCachedMcqs(widget.subjectId);
+      if (cached.isNotEmpty && mounted) {
+        final mapped = cached.map((q) => {
+              'id': q['id'],
+              'stem_ar': q['question_text'],
+              'difficulty': q['difficulty'],
+              'question_options': q['options'],
+            }).toList();
+        setState(() {
+          _questions = mapped.take(widget.questionLimit).toList();
+          _secondsLeft = (_questions.length * 45).clamp(300, 7200);
+          _loading = false;
+        });
+        return;
+      }
       if (mounted) setState(() => _loading = false);
     }
   }
