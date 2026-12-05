@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:math_expressions/math_expressions.dart';
 import 'package:pdf/pdf.dart';
@@ -439,14 +438,7 @@ class _PdfAndScannerScreenState extends State<PdfAndScannerScreen> {
 
       for (final file in picked) {
         Uint8List bytes = await file.readAsBytes();
-        if (_enhanceScan) {
-          final decoded = img.decodeImage(bytes);
-          if (decoded != null) {
-            final gray = img.grayscale(decoded);
-            final contrasted = img.adjustColor(gray, contrast: 1.45, brightness: 1.05);
-            bytes = Uint8List.fromList(img.encodeJpg(contrasted, quality: 85));
-          }
-        }
+
         final pwImg = pw.MemoryImage(bytes);
         doc.addPage(
           pw.Page(

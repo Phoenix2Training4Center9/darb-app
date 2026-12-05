@@ -378,7 +378,7 @@ class _QuizRunnerScreenState extends State<QuizRunnerScreen> {
         _submitting = false;
       });
     } catch (_) {
-      await LocalDb.queueSyncEvent(
+      await LocalDb.enqueueSyncEvent(
         uuid: eventUuid,
         eventType: 'practice_quiz',
         payload: {'p_subject_id': widget.subjectId, 'p_answers': answersPayload},
