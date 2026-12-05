@@ -1,3 +1,4 @@
+import 'package:flutter_tts/flutter_tts.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -35,7 +36,7 @@ class _AcademyScreenState extends State<AcademyScreen> {
           .from('subjects')
           .select('id, name_ar, name_en, sort_order, academic_tracks(slug, name_ar)')
           .eq('is_published', true)
-          .order('sort_order');
+          .order('sort_order', ascending: true);
       setState(() => _subjects = List<Map<String, dynamic>>.from(data));
     } catch (_) {
       setState(() => _error = 'تعذر جلب المواد من الخادم. يمكنك مراجعة الدروس المحفوظة في تبويب المحفوظات.');
@@ -156,7 +157,7 @@ class _SubjectUnitsScreenState extends State<SubjectUnitsScreen> {
           .select('id, title_ar, lessons(id, title_ar, content_md, summary_md, is_published, lesson_resources(id, title_ar, resource_type, external_url))')
           .eq('subject_id', widget.subjectId)
           .eq('is_published', true)
-          .order('sort_order');
+          .order('sort_order', ascending: true);
       if (mounted) {
         setState(() {
           _units = List<Map<String, dynamic>>.from(data);
@@ -624,11 +625,50 @@ class LessonReaderScreen extends StatefulWidget {
 
 class _LessonReaderScreenState extends State<LessonReaderScreen> {
   late bool _completed;
+  final FlutterTts _tts = FlutterTts();
+  bool _speaking = false;
+  double _rate = 0.5;
 
   @override
   void initState() {
     super.initState();
     _completed = widget.isCompleted;
+    _tts.setLanguage('ar-SA');
+    _tts.setCompletionHandler(() {
+      if (mounted) setState(() => _speaking = false);
+    });
+    _tts.setCancelHandler(() {
+      if (mounted) setState(() => _speaking = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _tts.stop();
+    super.dispose();
+  }
+
+  Future<void> _toggleSpeak() async {
+    if (_speaking) {
+      await _tts.stop();
+      if (mounted) setState(() => _speaking = false);
+      return;
+    }
+    final raw = '${widget.title}. ${widget.content} ${widget.summary}';
+    final clean = raw.replaceAll(RegExp(r'[•{}\[\]*_#]'), ' ').trim();
+    if (clean.isEmpty) return;
+    await _tts.setSpeechRate(_rate);
+    setState(() => _speaking = true);
+    await _tts.speak(clean);
+  }
+
+  Future<void> _cycleRate() async {
+    setState(() => _rate = _rate < 0.55 ? 0.65 : 0.5);
+    await _tts.setSpeechRate(_rate);
+    if (_speaking) {
+      await _tts.stop();
+      await _toggleSpeak();
+    }
   }
 
   @override
@@ -689,7 +729,59 @@ class _LessonReaderScreenState extends State<LessonReaderScreen> {
               color: isDark ? Colors.white : DarbTheme.deepBlue,
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: isDark ? DarbTheme.darkCard : DarbTheme.lightBlue,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: isDark ? Colors.white12 : DarbTheme.primaryBlue.withOpacity(0.25),
+              ),
+            ),
+            child: Row(
+              children: [
+                IconButton.filled(
+                  style: IconButton.styleFrom(
+                    backgroundColor: _speaking ? Colors.redAccent : DarbTheme.primaryBlue,
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: Icon(_speaking ? Icons.stop_rounded : Icons.volume_up_rounded),
+                  onPressed: _toggleSpeak,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _speaking ? 'جاري قراءة الشرح...' : 'استمع للشرح صوتياً',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? Colors.white : DarbTheme.deepBlue,
+                        ),
+                      ),
+                      Text(
+                        _speaking ? 'اضغط إيقاف عند الانتهاء' : 'قراءة صوتية للدرس والملخص',
+                        style: const TextStyle(fontSize: 12, color: Colors.grey),
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  onPressed: _cycleRate,
+                  child: Text(
+                    _rate < 0.55 ? '1.0x' : '1.25x',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
