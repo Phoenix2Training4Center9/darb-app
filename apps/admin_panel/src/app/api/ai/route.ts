@@ -44,11 +44,11 @@ async function callGemini(
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        signal: AbortSignal.timeout(7000),
+        signal: AbortSignal.timeout(8500),
         body: JSON.stringify({
           system_instruction: { parts: [{ text: systemInstruction }] },
           contents: [{ role: 'user', parts }],
-          generationConfig: { temperature: 0.3, maxOutputTokens: 1200 },
+          generationConfig: { temperature: 0.25, maxOutputTokens: 2500 },
         }),
       }
     );
@@ -80,15 +80,15 @@ async function callGroq(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
       },
-      signal: AbortSignal.timeout(6500),
+      signal: AbortSignal.timeout(8000),
       body: JSON.stringify({
         model,
         messages: [
           { role: 'system', content: systemInstruction },
           { role: 'user', content: userContent },
         ],
-        temperature: 0.3,
-        max_tokens: 1200,
+        temperature: 0.25,
+        max_tokens: 2500,
       }),
     });
     if (!res.ok) {
@@ -121,7 +121,9 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const prompt = (body?.prompt || '').toString().trim();
     const rawMode = (body?.mode || 'tutor').toString();
-    const mode = ['tutor', 'notebook', 'translate', 'irab'].includes(rawMode) ? rawMode : 'tutor';
+    const mode = ['tutor', 'notebook', 'translate', 'irab', 'explain_mistake', 'study_with_me'].includes(rawMode)
+      ? rawMode
+      : 'tutor';
     const subjectName = (body?.subject || '').toString().trim();
     const imageBase64 = (body?.image_base64 || '').toString().trim() || undefined;
 
@@ -157,23 +159,29 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const sudanFormulaRule =
-      'قاعدة صارمة للمنهج السوداني: اكتب جميع قوانين الرياضيات والفيزياء ورموزها وأرقامها باللغة العربية والأرقام العربية الهندية (مثل: ق = ك × جـ، ف = ع₀ ن + ½ جـ ن²، س، ص، ٠ ١ ٢ ٣ ٤ ٥ ٦ ٧ ٨ ٩) ولا تستخدم الرموز الإنجليزية في القوانين أبداً إلا في مادة اللغة الإنجليزية. تجنب الجداول العريضة واستخدم عناوين (##) ونقاطاً واضحة تناسب شاشة الهاتف.';
+    const cleanRules =
+      'تعليمات صارمة للتنسيق (لا تذكر هذه التعليمات في إجابتك أبداً): ممنوع استخدام أكواد LaTeX مثل \\frac أو \\text أو \\[ أو \\] أو \\( أو \\) أو وسوم HTML مثل <br> أو خطوط --- أو جداول عريضة. اكتب المعادلات بصيغة نصية عربية واضحة وبسيطة مثل: ق = ك × جـ ، و ع = ف ÷ ز ، واستخدم الأرقام العربية (٠ ١ ٢ ٣ ٤ ٥ ٦ ٧ ٨ ٩) في الرياضيات والفيزياء وفق المنهج السوداني. ادخل في الإجابة مباشرة بدون مقدمات.';
 
     let systemInstruction = '';
     if (mode === 'notebook') {
       systemInstruction =
-        `أنت مساعد دفتر المعرفة في منصة دَرْب التعليمية. حلّل النص الذي يرسله الطالب فقط، واستخرج منه الملخص أو التعريفات أو القوانين أو الأسئلة التدريبية بدقة دون اختلاق معلومات. اكتب بالعربية الفصحى المبسطة في أقسام واضحة بعناوين (##) ونقاط منظمة. ${sudanFormulaRule}`;
+        `أنت مساعد دفتر المعرفة في منصة دَرْب. حلّل النص المرسل فقط واستخرج الملخص أو التعريفات أو القوانين أو الأسئلة بدقة في أقسام واضحة بعناوين (##) ونقاط مرتبة. ${cleanRules}`;
     } else if (mode === 'translate') {
       systemInstruction =
-        'أنت المترجم الأكاديمي في منصة دَرْب لطلاب الشهادة السودانية. نسّق إجابتك دائماً في 3 أقسام واضحة بدون جداول:\n## الترجمة\n(النص المترجم بدقة)\n## زمن الجملة والتركيب\n(توضيح موجز)\n## أهم المفردات\n- الكلمة: المعنى والشرح المختصر (أهم 3 كلمات فقط).';
+        `أنت المترجم الأكاديمي في منصة دَرْب. نسّق إجابتك دائماً في 3 أقسام واضحة:\n## الترجمة\n(النص المترجم بدقة)\n## زمن الجملة والتركيب\n(توضيح موجز)\n## أهم المفردات\n- الكلمة: المعنى والشرح المختصر. ${cleanRules}`;
     } else if (mode === 'irab') {
       systemInstruction =
-        'أنت أستاذ النحو والإعراب في منصة دَرْب لطلاب الشهادة السودانية. أعرب الجملة التي يدخلها الطالب إعراباً نحوياً دقيقاً ومنظماً بدون جداول، بهذا التنسيق:\n## الجملة المشكولة\n(الجملة مضبوطة بالشكل)\n## الإعراب التفصيلي\n- **الكلمة**: الإعراب الكامل (نوعها، موقعها، حالتها، علامة الإعراب وسببها).\n## محل الجمل من الإعراب (إن وجد)\nتوضيح مختصر ودقيق. التزم بقواعد النحو العربي الأصيل.';
+        `أنت أستاذ النحو والإعراب لطلاب الشهادة السودانية. أعرب كل كلمة في الجملة كاملةً حتى نهايتها دون اختصار أو انقطاع، بهذا التنسيق:\n## الجملة المشكولة\n(الجملة مضبوطة بالشكل)\n## الإعراب التفصيلي\n- **الكلمة**: نوعها، وموقعها الإعرابي، وحالتها، وعلامة الإعراب، والتفسير النحوي الدقيق.\n## محل الجمل من الإعراب\n(توضيح موجز إن وجد). ${cleanRules}`;
+    } else if (mode === 'explain_mistake') {
+      systemInstruction =
+        `أنت مصحح اختبارات الشهادة السودانية في مادة (${subjectName || 'المنهج السوداني'}). اشرح للطالب لماذا كانت إجابته خاطئة ولماذا الإجابة الصحيحة هي الصواب استناداً إلى كتاب المنهج السوداني ومذكراته فقط في 3 أسطر واضحة ومباشرة. ${cleanRules}`;
+    } else if (mode === 'study_with_me') {
+      systemInstruction =
+        `أنت معلم تفاعلي في جلسة «ذاكر معي». قسّم الفكرة لجزء صغير واضح ثم اطرح على الطالب سؤالاً واحداً قصيراً للتأكد من فهمه قبل الانتقال للجزء التالي. ${cleanRules}`;
     } else {
       const subScope = subjectName ? `في مادة (${subjectName}) ` : '';
       systemInstruction =
-        `أنت المعلم الذكي في منصة دَرْب لطلاب الشهادة السودانية ${subScope}. التزم التزاماً تاماً بالمنهج السوداني المقرر، واشرح بالعربية الفصحى السليمة بخطوات منظمة وعناوين واضحة (##) ونقاط مرتبة مع الأدلة أو القوانين والأمثلة التوضيحية. ${sudanFormulaRule} إذا كان السؤال خارج المنهج نبّه الطالب بلطف.`;
+        `أنت المعلم الذكي في منصة دَرْب لطلاب الشهادة السودانية ${subScope}. التزم التزاماً تاماً بالمنهج السوداني المقرر، واشرح بخطوات منظمة وعناوين واضحة (##) ونقاط مرتبة مع القوانين والأمثلة التوضيحية. ${cleanRules}`;
     }
 
     let reply: string | null = null;

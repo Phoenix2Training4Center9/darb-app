@@ -1,7 +1,7 @@
 name: darb_student
 description: DARB Smart Educational Platform - Student App
 publish_to: 'none'
-version: 1.0.0+12
+version: 1.0.0+13
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -27,6 +27,7 @@ dependencies:
   path_provider: ^2.1.4
   math_expressions: ^2.6.0
   sensors_plus: ^6.1.0
+  audioplayers: ^6.1.0
 
 dependency_overrides:
   archive: 3.6.1

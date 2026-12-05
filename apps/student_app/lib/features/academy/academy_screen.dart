@@ -18,13 +18,22 @@ class AcademyScreen extends StatefulWidget {
 
 class _AcademyScreenState extends State<AcademyScreen> {
   List<Map<String, dynamic>> _subjects = [];
+  List<Map<String, dynamic>> _lessonHits = [];
   bool _loading = true;
   String? _error;
+  String _selectedSlug = 'all';
+  final _searchCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _loadSubjects();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _loadSubjects() async {
@@ -40,17 +49,39 @@ class _AcademyScreenState extends State<AcademyScreen> {
           .order('sort_order', ascending: true);
       setState(() => _subjects = List<Map<String, dynamic>>.from(data));
     } catch (_) {
-      setState(() => _error = 'تعذر جلب المواد من الخادم. يمكنك مراجعة الدروس المحفوظة في تبويب المحفوظات.');
+      setState(() => _error = 'تعذر جلب المواد من الخادم. يمكنك مراجعة الدروس المحفوظة في القائمة الجانبية.');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  List<Map<String, dynamic>> _bySlug(String slug) {
-    return _subjects.where((s) {
-      final tr = s['academic_tracks'] as Map<String, dynamic>?;
-      return tr?['slug'] == slug;
-    }).toList();
+  Future<void> _searchLessons(String q) async {
+    final trimmed = q.trim();
+    if (trimmed.length < 2) {
+      if (mounted) setState(() => _lessonHits = []);
+      return;
+    }
+    try {
+      final data = await Supabase.instance.client
+          .from('lessons')
+          .select('id, title_ar, content_md, summary_md, units(subject_id, subjects(name_ar))')
+          .ilike('title_ar', '%$trimmed%')
+          .limit(12);
+      if (mounted) setState(() => _lessonHits = List<Map<String, dynamic>>.from(data));
+    } catch (_) {}
+  }
+
+  (IconData, Color) _styleForSubject(String name) {
+    if (name.contains('إسلامية') || name.contains('دراسات')) return (Icons.mosque_rounded, const Color(0xFF00897B));
+    if (name.contains('عربية')) return (Icons.menu_book_rounded, const Color(0xFFD84315));
+    if (name.contains('إنجليزي') || name.contains('أدب')) return (Icons.translate_rounded, const Color(0xFF5E35B1));
+    if (name.contains('فيزياء')) return (Icons.bolt_rounded, const Color(0xFF6A1B9A));
+    if (name.contains('كيمياء')) return (Icons.science_rounded, const Color(0xFFF9A825));
+    if (name.contains('أحياء')) return (Icons.biotech_rounded, const Color(0xFF2E7D32));
+    if (name.contains('رياضيات')) return (Icons.functions_rounded, const Color(0xFF1565C0));
+    if (name.contains('جغرافيا')) return (Icons.public_rounded, const Color(0xFF00838F));
+    if (name.contains('تاريخ')) return (Icons.account_balance_rounded, const Color(0xFF6D4C41));
+    return (Icons.auto_stories_rounded, DarbTheme.primaryBlue);
   }
 
   @override
@@ -73,55 +104,162 @@ class _AcademyScreenState extends State<AcademyScreen> {
       );
     }
 
-    final sections = [
-      {'slug': 'grade-12-core', 'title': 'المواد الأساسية', 'icon': Icons.star_outline},
-      {'slug': 'grade-12-scientific', 'title': 'المساق العلمي', 'icon': Icons.science_outlined},
-      {'slug': 'grade-12-literary', 'title': 'المساق الأدبي', 'icon': Icons.history_edu_outlined},
+    final q = _searchCtrl.text.trim();
+    final filtered = _subjects.where((s) {
+      final slug = (s['academic_tracks'] as Map?)?['slug']?.toString() ?? '';
+      final matchCat = _selectedSlug == 'all' || slug == _selectedSlug;
+      final matchQ = q.isEmpty || (s['name_ar']?.toString() ?? '').contains(q);
+      return matchCat && matchQ;
+    }).toList();
+
+    final cats = [
+      {'slug': 'all', 'label': 'كل المواد'},
+      {'slug': 'grade-12-core', 'label': 'الأساسية'},
+      {'slug': 'grade-12-scientific', 'label': 'العلمي'},
+      {'slug': 'grade-12-literary', 'label': 'الأدبي'},
     ];
 
     return RefreshIndicator(
       onRefresh: _loadSubjects,
       child: ListView(
         padding: const EdgeInsets.all(16),
-        children: sections.map((sec) {
-          final items = _bySlug(sec['slug'] as String);
-          return Card(
-            margin: const EdgeInsets.only(bottom: 12),
-            child: ExpansionTile(
-              initiallyExpanded: sec['slug'] == 'grade-12-core',
-              leading: CircleAvatar(
-                backgroundColor: isDark ? DarbTheme.primaryBlue.withOpacity(0.25) : DarbTheme.lightBlue,
-                child: Icon(sec['icon'] as IconData, color: isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue),
-              ),
-              title: Text(
-                sec['title'] as String,
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                  color: isDark ? Colors.white : DarbTheme.deepBlue,
-                ),
-              ),
-              subtitle: Text('${items.length} مواد'),
-              children: items.isEmpty
-                  ? [const ListTile(title: Text('لا توجد مواد في هذا القسم بعد.'))]
-                  : items.map((sub) {
-                      return ListTile(
-                        leading: Icon(Icons.menu_book_outlined, color: isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue),
-                        title: Text(sub['name_ar'] ?? '', style: const TextStyle(fontWeight: FontWeight.w600)),
-                        trailing: Icon(Icons.arrow_forward_ios, size: 15, color: isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => SubjectUnitsScreen(
-                              subjectId: sub['id'].toString(),
-                              subjectName: sub['name_ar'] ?? '',
-                            ),
-                          ),
-                        ),
-                      );
-                    }).toList(),
+        children: [
+          TextField(
+            controller: _searchCtrl,
+            onChanged: (v) {
+              setState(() {});
+              _searchLessons(v);
+            },
+            decoration: InputDecoration(
+              hintText: 'ابحث عن مادة أو درس في المنهج...',
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: q.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () {
+                        _searchCtrl.clear();
+                        setState(() => _lessonHits = []);
+                      },
+                    )
+                  : null,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+              isDense: true,
             ),
-          );
-        }).toList(),
+          ),
+          const SizedBox(height: 12),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: cats.map((c) {
+                final sel = _selectedSlug == c['slug'];
+                return Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: ChoiceChip(
+                    label: Text(c['label']!),
+                    selected: sel,
+                    onSelected: (_) => setState(() => _selectedSlug = c['slug']!),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          if (_lessonHits.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Text('نتائج الدروس:', style: TextStyle(fontWeight: FontWeight.bold, color: DarbTheme.primaryBlue)),
+            const SizedBox(height: 6),
+            ..._lessonHits.map((l) {
+              final subName = (l['units']?['subjects']?['name_ar'])?.toString() ?? '';
+              return Card(
+                child: ListTile(
+                  leading: const Icon(Icons.article_rounded, color: DarbTheme.primaryBlue),
+                  title: Text(l['title_ar']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(subName),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => LessonReaderScreen(
+                        lessonId: l['id'].toString(),
+                        subjectName: subName,
+                        title: l['title_ar']?.toString() ?? '',
+                        content: l['content_md']?.toString() ?? '',
+                        summary: l['summary_md']?.toString() ?? '',
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ],
+          const SizedBox(height: 14),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: filtered.length,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+              childAspectRatio: 1.05,
+            ),
+            itemBuilder: (_, idx) {
+              final sub = filtered[idx];
+              final name = sub['name_ar']?.toString() ?? '';
+              final (icon, color) = _styleForSubject(name);
+              final trackLabel = (sub['academic_tracks'] as Map?)?['name_ar']?.toString() ?? 'الشهادة السودانية';
+              return InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => SubjectUnitsScreen(
+                      subjectId: sub['id'].toString(),
+                      subjectName: name,
+                    ),
+                  ),
+                ),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF132940) : Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: color.withValues(alpha: 0.25)),
+                    boxShadow: [
+                      BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 3)),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(12)),
+                            child: Icon(icon, color: Colors.white, size: 24),
+                          ),
+                          const Spacer(),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(20)),
+                            child: Text('الشهادة', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: color)),
+                          ),
+                        ],
+                      ),
+                      const Spacer(),
+                      Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5)),
+                      const SizedBox(height: 3),
+                      Text(trackLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(value: 0.15, minHeight: 5, backgroundColor: color.withValues(alpha: 0.14), valueColor: AlwaysStoppedAnimation(color)),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
       ),
     );
   }
@@ -701,6 +839,7 @@ class LessonReaderScreen extends StatefulWidget {
 
 class _LessonReaderScreenState extends State<LessonReaderScreen> {
   late bool _completed;
+  final ScrollController _scrollCtrl = ScrollController();
   final FlutterTts _tts = FlutterTts();
   bool _speaking = false;
   bool _maleVoice = true;
@@ -713,6 +852,24 @@ class _LessonReaderScreenState extends State<LessonReaderScreen> {
     _completed = widget.isCompleted;
     _initTts();
     _saveLastLesson();
+    _restoreScroll();
+    _scrollCtrl.addListener(_saveScroll);
+  }
+
+  Future<void> _restoreScroll() async {
+    final p = await SharedPreferences.getInstance();
+    final offset = p.getDouble('darb_scroll_${widget.lessonId}') ?? 0;
+    if (offset > 0 && mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scrollCtrl.hasClients) _scrollCtrl.jumpTo(offset.clamp(0, _scrollCtrl.position.maxScrollExtent));
+      });
+    }
+  }
+
+  Future<void> _saveScroll() async {
+    if (!_scrollCtrl.hasClients) return;
+    final p = await SharedPreferences.getInstance();
+    await p.setDouble('darb_scroll_${widget.lessonId}', _scrollCtrl.offset);
   }
 
   Future<void> _saveLastLesson() async {
@@ -762,6 +919,7 @@ class _LessonReaderScreenState extends State<LessonReaderScreen> {
 
   @override
   void dispose() {
+    _scrollCtrl.dispose();
     _tts.stop();
     super.dispose();
   }
@@ -840,6 +998,7 @@ class _LessonReaderScreenState extends State<LessonReaderScreen> {
         ],
       ),
       body: ListView(
+        controller: _scrollCtrl,
         padding: const EdgeInsets.all(18),
         children: [
           Text(

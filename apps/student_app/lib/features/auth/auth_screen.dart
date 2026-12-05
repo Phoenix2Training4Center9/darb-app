@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/theme/darb_theme.dart';
 
 class AuthScreen extends StatefulWidget {
-  const AuthScreen({super.key});
+  final VoidCallback? onGuestEnter;
+  const AuthScreen({super.key, this.onGuestEnter});
 
   @override
   State<AuthScreen> createState() => _AuthScreenState();
@@ -16,30 +18,6 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _isLogin = true;
   bool _loading = false;
   String? _error;
-  List<Map<String, dynamic>> _tracks = [];
-  String? _selectedTrackId;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadTracks();
-  }
-
-  Future<void> _loadTracks() async {
-    try {
-      final data = await Supabase.instance.client
-          .from('academic_tracks')
-          .select('id, name_ar, grade_level')
-          .eq('is_active', true)
-          .order('grade_level');
-      if (mounted) {
-        setState(() {
-          _tracks = List<Map<String, dynamic>>.from(data);
-          if (_tracks.isNotEmpty) _selectedTrackId = _tracks.first['id'].toString();
-        });
-      }
-    } catch (_) {}
-  }
 
   Future<void> _submit() async {
     final email = _emailCtrl.text.trim();
@@ -63,10 +41,11 @@ class _AuthScreenState extends State<AuthScreen> {
             'id': res.user!.id,
             'full_name': _nameCtrl.text.trim().isEmpty ? 'طالب دَرْب' : _nameCtrl.text.trim(),
             'role': 'student',
-            if (_selectedTrackId != null) 'academic_track_id': _selectedTrackId,
           });
         }
       }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('darb_guest_mode', false);
     } on AuthException catch (e) {
       setState(() => _error = e.message);
     } on PostgrestException catch (e) {
@@ -76,6 +55,31 @@ class _AuthScreenState extends State<AuthScreen> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _signInWithGoogle() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('darb_guest_mode', false);
+      await Supabase.instance.client.auth.signInWithOAuth(
+        OAuthProvider.google,
+        authScreenLaunchMode: LaunchMode.externalApplication,
+      );
+    } catch (_) {
+      if (mounted) setState(() => _error = 'تعذر فتح تسجيل الدخول بحساب Google.');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _enterAsGuest() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('darb_guest_mode', true);
+    widget.onGuestEnter?.call();
   }
 
   @override
@@ -110,20 +114,6 @@ class _AuthScreenState extends State<AuthScreen> {
                         decoration: const InputDecoration(labelText: 'الاسم الكامل', border: OutlineInputBorder()),
                       ),
                       const SizedBox(height: 12),
-                      if (_tracks.isNotEmpty) ...[
-                        DropdownButtonFormField<String>(
-                          value: _selectedTrackId,
-                          decoration: const InputDecoration(labelText: 'الصف / المساق', border: OutlineInputBorder()),
-                          items: _tracks.map((t) {
-                            return DropdownMenuItem<String>(
-                              value: t['id'].toString(),
-                              child: Text(t['name_ar'] ?? ''),
-                            );
-                          }).toList(),
-                          onChanged: (v) => setState(() => _selectedTrackId = v),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
                     ],
                     TextField(
                       controller: _emailCtrl,
@@ -147,6 +137,18 @@ class _AuthScreenState extends State<AuthScreen> {
                       child: _loading
                           ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                           : Text(_isLogin ? 'تسجيل الدخول' : 'إنشاء حساب جديد'),
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: _loading ? null : _signInWithGoogle,
+                      icon: const Icon(Icons.g_mobiledata_rounded, size: 26, color: Colors.redAccent),
+                      label: const Text('الدخول بحساب Google'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton.icon(
+                      onPressed: _loading ? null : _enterAsGuest,
+                      icon: const Icon(Icons.person_outline_rounded, size: 18),
+                      label: const Text('تصفح التطبيق كزائر الآن'),
                     ),
                     TextButton(
                       onPressed: () => setState(() => _isLogin = !_isLogin),

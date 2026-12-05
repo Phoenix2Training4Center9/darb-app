@@ -16,26 +16,51 @@ class FormattedAiView extends StatelessWidget {
     this.fontSize = 15,
   });
 
+  static String sanitizeLatexAndHtml(String raw) {
+    var s = raw.replaceAll('\r\n', '\n');
+    s = s.replaceAll('<br>', '\n').replaceAll('<br/>', '\n').replaceAll('<br />', '\n');
+    s = s.replaceAll(RegExp(r'^-{3,}$', multiLine: true), '');
+    // Convert \frac{A}{B} to (A ÷ B)
+    for (var i = 0; i < 4; i++) {
+      s = s.replaceAllMapped(RegExp(r'\\frac\{([^{}]*)\}\{([^{}]*)\}'), (m) => '(${m.group(1)} ÷ ${m.group(2)})');
+    }
+    s = s.replaceAllMapped(RegExp(r'\\text\{([^{}]*)\}'), (m) => m.group(1) ?? '');
+    s = s
+        .replaceAll(r'\[', '')
+        .replaceAll(r'\]', '')
+        .replaceAll(r'\(', '')
+        .replaceAll(r'\)', '')
+        .replaceAll(r'\times', '×')
+        .replaceAll(r'\cdot', '×')
+        .replaceAll(r'\div', '÷')
+        .replaceAll(r'\Delta', 'Δ')
+        .replaceAll(r'\omega', 'ω')
+        .replaceAll(r'\theta', 'θ')
+        .replaceAll(r'\pi', 'π')
+        .replaceAll(r'\approx', '≈')
+        .replaceAll(r'\leq', '≤')
+        .replaceAll(r'\geq', '≥');
+    return s;
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = accentColor ?? DarbTheme.primaryBlue;
     final baseColor = isDark ? const Color(0xFFEAF3FB) : const Color(0xFF17324D);
-    final blocks = _parseBlocks(content);
+    final cleaned = sanitizeLatexAndHtml(content);
+    final blocks = _parseBlocks(cleaned);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (showCopyButton && content.trim().isNotEmpty)
+        if (showCopyButton && cleaned.trim().isNotEmpty)
           Align(
             alignment: AlignmentDirectional.centerEnd,
             child: TextButton.icon(
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                foregroundColor: accent,
-              ),
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: accent),
               onPressed: () {
-                Clipboard.setData(ClipboardData(text: _stripMarkdown(content)));
+                Clipboard.setData(ClipboardData(text: _stripMarkdown(cleaned)));
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('تم نسخ النص المنسّق بنجاح')),
                 );
@@ -51,6 +76,42 @@ class FormattedAiView extends StatelessWidget {
 
   Widget _buildBlock(BuildContext context, _MdBlock b, Color accent, Color baseColor, bool isDark) {
     switch (b.type) {
+      case _BlockType.callout:
+        return Container(
+          margin: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: (b.calloutColor ?? accent).withValues(alpha: isDark ? 0.16 : 0.08),
+            borderRadius: BorderRadius.circular(14),
+            border: Border(
+              right: BorderSide(color: b.calloutColor ?? accent, width: 4),
+              top: BorderSide(color: (b.calloutColor ?? accent).withValues(alpha: 0.2)),
+              left: BorderSide(color: (b.calloutColor ?? accent).withValues(alpha: 0.2)),
+              bottom: BorderSide(color: (b.calloutColor ?? accent).withValues(alpha: 0.2)),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(b.calloutIcon ?? Icons.lightbulb_rounded, color: b.calloutColor ?? accent, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      b.prefix,
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: fontSize, color: b.calloutColor ?? accent),
+                    ),
+                  ),
+                ],
+              ),
+              if (b.text.trim().isNotEmpty) ...[
+                const SizedBox(height: 6),
+                _richLine(b.text, baseColor, fontSize - 0.3, FontWeight.normal, b.calloutColor ?? accent),
+              ],
+            ],
+          ),
+        );
       case _BlockType.heading:
         return Container(
           margin: const EdgeInsets.only(top: 12, bottom: 6),
@@ -58,9 +119,7 @@ class FormattedAiView extends StatelessWidget {
           decoration: BoxDecoration(
             color: accent.withValues(alpha: isDark ? 0.18 : 0.09),
             borderRadius: BorderRadius.circular(10),
-            border: Border(
-              right: BorderSide(color: accent, width: 4),
-            ),
+            border: Border(right: BorderSide(color: accent, width: 4)),
           ),
           child: _richLine(b.text, baseColor, fontSize + 1.5, FontWeight.w800, accent),
         );
@@ -89,14 +148,8 @@ class FormattedAiView extends StatelessWidget {
               Container(
                 margin: const EdgeInsets.only(top: 2, left: 8, right: 2),
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  b.prefix,
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: accent),
-                ),
+                decoration: BoxDecoration(color: accent.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(6)),
+                child: Text(b.prefix, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: accent)),
               ),
               Expanded(child: _richLine(b.text, baseColor, fontSize, FontWeight.normal, accent)),
             ],
@@ -157,10 +210,7 @@ class FormattedAiView extends StatelessWidget {
                             style: TextStyle(fontSize: fontSize - 0.5, height: 1.5, color: baseColor),
                             children: [
                               if (h.isNotEmpty)
-                                TextSpan(
-                                  text: '$h: ',
-                                  style: TextStyle(fontWeight: FontWeight.w800, color: accent),
-                                ),
+                                TextSpan(text: '$h: ', style: TextStyle(fontWeight: FontWeight.w800, color: accent)),
                               ..._inlineSpans(v, baseColor, fontSize - 0.5, FontWeight.normal, accent),
                             ],
                           ),
@@ -196,38 +246,45 @@ class FormattedAiView extends StatelessWidget {
     final regex = RegExp(r'\*\*(.+?)\*\*|\*(.+?)\*');
     int last = 0;
     for (final m in regex.allMatches(clean)) {
-      if (m.start > last) {
-        spans.add(TextSpan(text: clean.substring(last, m.start)));
-      }
+      if (m.start > last) spans.add(TextSpan(text: clean.substring(last, m.start)));
       final boldTxt = m.group(1);
       final italicTxt = m.group(2);
       if (boldTxt != null) {
-        spans.add(TextSpan(
-          text: boldTxt,
-          style: TextStyle(fontWeight: FontWeight.w800, color: accent),
-        ));
+        spans.add(TextSpan(text: boldTxt, style: TextStyle(fontWeight: FontWeight.w800, color: accent)));
       } else if (italicTxt != null) {
-        spans.add(TextSpan(
-          text: italicTxt,
-          style: const TextStyle(fontStyle: FontStyle.italic),
-        ));
+        spans.add(TextSpan(text: italicTxt, style: const TextStyle(fontStyle: FontStyle.italic)));
       }
       last = m.end;
     }
-    if (last < clean.length) {
-      spans.add(TextSpan(text: clean.substring(last)));
-    }
+    if (last < clean.length) spans.add(TextSpan(text: clean.substring(last)));
     return spans;
   }
 
   List<_MdBlock> _parseBlocks(String raw) {
-    final lines = raw.replaceAll('\r\n', '\n').split('\n');
+    final lines = raw.split('\n');
     final blocks = <_MdBlock>[];
     int i = 0;
     while (i < lines.length) {
       final line = lines[i].trim();
       if (line.isEmpty) {
         i++;
+        continue;
+      }
+      if (line.startsWith('>')) {
+        final buf = StringBuffer(line.replaceFirst(RegExp(r'^>\s*'), ''));
+        i++;
+        while (i < lines.length && lines[i].trim().startsWith('>')) {
+          buf.writeln();
+          buf.write(lines[i].trim().replaceFirst(RegExp(r'^>\s*'), ''));
+          i++;
+        }
+        blocks.add(_MdBlock(
+          _BlockType.callout,
+          prefix: 'ملاحظة وتوضيح مهم',
+          text: buf.toString(),
+          calloutColor: Colors.deepPurpleAccent,
+          calloutIcon: Icons.school_rounded,
+        ));
         continue;
       }
       if (line.startsWith('```')) {
@@ -247,39 +304,45 @@ class FormattedAiView extends StatelessWidget {
           final rowLine = lines[i].trim();
           final isSep = RegExp(r'^\|[\s\-:|]+\|$').hasMatch(rowLine);
           if (!isSep) {
-            final cells = rowLine
-                .substring(1, rowLine.length - 1)
-                .split('|')
-                .map((e) => e.trim())
-                .toList();
+            final cells = rowLine.substring(1, rowLine.length - 1).split('|').map((e) => e.trim()).toList();
             rows.add(cells);
           }
           i++;
         }
-        if (rows.isNotEmpty) {
-          blocks.add(_MdBlock(_BlockType.table, tableRows: rows));
-        }
+        if (rows.isNotEmpty) blocks.add(_MdBlock(_BlockType.table, tableRows: rows));
         continue;
       }
       if (line.startsWith('#')) {
         final title = line.replaceFirst(RegExp(r'^#+\s*'), '');
+        if (title.contains('دردشة') || title.contains('تعريف') || title.contains('توضيح') || title.contains('تنبيه') || title.contains('امتحان')) {
+          final bodyBuf = StringBuffer();
+          i++;
+          while (i < lines.length && lines[i].trim().isNotEmpty && !lines[i].trim().startsWith('#')) {
+            if (bodyBuf.isNotEmpty) bodyBuf.writeln();
+            bodyBuf.write(lines[i].trim());
+            i++;
+          }
+          blocks.add(_MdBlock(
+            _BlockType.callout,
+            prefix: title,
+            text: bodyBuf.toString(),
+            calloutColor: title.contains('امتحان') ? Colors.amber.shade700 : Colors.deepPurple,
+            calloutIcon: title.contains('تعريف') ? Icons.menu_book_rounded : Icons.school_rounded,
+          ));
+          continue;
+        }
         blocks.add(_MdBlock(_BlockType.heading, text: title));
         i++;
         continue;
       }
       if (RegExp(r'^[-•*]\s+').hasMatch(line)) {
-        final body = line.replaceFirst(RegExp(r'^[-•*]\s+'), '');
-        blocks.add(_MdBlock(_BlockType.bullet, text: body));
+        blocks.add(_MdBlock(_BlockType.bullet, text: line.replaceFirst(RegExp(r'^[-•*]\s+'), '')));
         i++;
         continue;
       }
       final numMatch = RegExp(r'^(\d+)[\)\.]\s+(.*)$').firstMatch(line);
       if (numMatch != null) {
-        blocks.add(_MdBlock(
-          _BlockType.numbered,
-          prefix: numMatch.group(1)!,
-          text: numMatch.group(2)!,
-        ));
+        blocks.add(_MdBlock(_BlockType.numbered, prefix: numMatch.group(1)!, text: numMatch.group(2)!));
         i++;
         continue;
       }
@@ -299,18 +362,22 @@ class FormattedAiView extends StatelessWidget {
   }
 }
 
-enum _BlockType { heading, bullet, numbered, codeOrFormula, table, paragraph }
+enum _BlockType { heading, bullet, numbered, codeOrFormula, table, callout, paragraph }
 
 class _MdBlock {
   final _BlockType type;
   final String text;
   final String prefix;
   final List<List<String>> tableRows;
+  final Color? calloutColor;
+  final IconData? calloutIcon;
 
   _MdBlock(
     this.type, {
     this.text = '',
     this.prefix = '',
     this.tableRows = const [],
+    this.calloutColor,
+    this.calloutIcon,
   });
 }

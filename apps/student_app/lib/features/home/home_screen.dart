@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/offline/local_db.dart';
 import '../../core/theme/darb_theme.dart';
 import '../academy/academy_screen.dart';
@@ -13,6 +14,7 @@ import '../planner/daily_planner_screen.dart';
 import '../planner/revision_plan_screen.dart';
 import '../tools/better_version_screen.dart';
 import '../tools/smart_alarm_screen.dart';
+import '../tools/habits_and_ambassador_screen.dart';
 import '../tools/academic_tools_screen.dart';
 import '../tools/study_tools_screen.dart';
 
@@ -20,12 +22,14 @@ class HomeScreen extends StatefulWidget {
   final VoidCallback onToggleLocale;
   final VoidCallback onToggleTheme;
   final bool isDarkMode;
+  final VoidCallback? onExitGuest;
 
   const HomeScreen({
     super.key,
     required this.onToggleLocale,
     required this.onToggleTheme,
     required this.isDarkMode,
+    this.onExitGuest,
   });
 
   @override
@@ -388,8 +392,33 @@ class _HomeScreenState extends State<HomeScreen> {
             onTap: () { Navigator.pop(context); _openAllPlanHub(); },
           ),
           ListTile(
+            leading: const Icon(Icons.verified_rounded, color: DarbTheme.primaryBlue),
+            title: const Text('سفير دَرْب', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: const Text('ادعُ أصدقاءك واكسب مزايا التميّز'),
+            onTap: () { Navigator.pop(context); Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DarbAmbassadorScreen())); },
+          ),
+          ListTile(
+            leading: const Icon(Icons.offline_pin_outlined, color: DarbTheme.primaryBlue),
+            title: const Text('المحفوظات (بدون إنترنت)'),
+            onTap: () {
+              Navigator.pop(context);
+              _loadOffline();
+              Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: const Text('المحفوظات والمزامنة')), body: _buildOfflinePage())));
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.track_changes_rounded, color: Colors.teal),
+            title: const Text('عاداتي اليومية'),
+            onTap: () { Navigator.pop(context); Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MyHabitsScreen())); },
+          ),
+          ListTile(
+            leading: const Icon(Icons.percent_rounded, color: DarbTheme.primaryBlue),
+            title: const Text('حاسبة نسبة الشهادة'),
+            onTap: () { Navigator.pop(context); Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PercentageCalculatorScreen())); },
+          ),
+          ListTile(
             leading: const Icon(Icons.park_outlined, color: Colors.green),
-            title: const Text('حديقتي وتحدي 31 يوماً'),
+            title: const Text('نسخة أفضل (حديقتي وزادك)'),
             onTap: () { Navigator.pop(context); _openGarden(); },
           ),
           ListTile(
@@ -415,14 +444,29 @@ class _HomeScreenState extends State<HomeScreen> {
             onTap: () { Navigator.pop(context); widget.onToggleLocale(); },
           ),
           ListTile(
-            leading: const Icon(Icons.shield_outlined),
-            title: const Text('الخصوصية وإدارة الحساب'),
+            leading: const Icon(Icons.privacy_tip_outlined),
+            title: const Text('سياسة الخصوصية'),
+            onTap: () {
+              Navigator.pop(context);
+              launchUrl(Uri.parse('https://darb-app-five.vercel.app/privacy'), mode: LaunchMode.externalApplication);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.delete_forever_outlined, color: Colors.redAccent),
+            title: const Text('حذف الحساب والبيانات', style: TextStyle(color: Colors.redAccent)),
             onTap: () { Navigator.pop(context); _openPrivacyDialog(); },
           ),
           ListTile(
             leading: const Icon(Icons.logout, color: Colors.red),
-            title: const Text('تسجيل الخروج', style: TextStyle(color: Colors.red)),
-            onTap: () async { Navigator.pop(context); await Supabase.instance.client.auth.signOut(); },
+            title: Text(Supabase.instance.client.auth.currentSession == null ? 'تسجيل الدخول بحساب' : 'تسجيل الخروج', style: const TextStyle(color: Colors.red)),
+            onTap: () async {
+              Navigator.pop(context);
+              if (Supabase.instance.client.auth.currentSession == null) {
+                widget.onExitGuest?.call();
+              } else {
+                await Supabase.instance.client.auth.signOut();
+              }
+            },
           ),
         ],
       ),
@@ -436,7 +480,13 @@ class _HomeScreenState extends State<HomeScreen> {
       const AcademyScreen(),
       const ExamScreen(),
       const AiTutorScreen(),
-      _buildOfflinePage(),
+    ];
+
+    final navItems = [
+      {'icon': Icons.home_sharp, 'label': 'الرئيسية'},
+      {'icon': Icons.menu_book_sharp, 'label': 'المنهج الدراسي'},
+      {'icon': Icons.quiz_sharp, 'label': 'الاختبارات'},
+      {'icon': Icons.psychology_sharp, 'label': 'أستاذك'},
     ];
 
     return Scaffold(
@@ -451,29 +501,65 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           IconButton(
             icon: const Icon(Icons.calendar_month_outlined),
-            tooltip: 'خطتي',
-            onPressed: _openSchedule,
+            tooltip: 'موعد الامتحان',
+            onPressed: _openExamCountdown,
           ),
         ],
       ),
-      body: pages[_tabIndex],
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tabIndex,
-        onDestinationSelected: (i) {
-          setState(() => _tabIndex = i);
-          if (i == 0) {
-            _loadStats();
-            _loadLocalCounters();
-          }
-          if (i == 4) _loadOffline();
-        },
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), label: 'الرئيسية'),
-          NavigationDestination(icon: Icon(Icons.menu_book_outlined), label: 'الأكاديمية'),
-          NavigationDestination(icon: Icon(Icons.quiz_outlined), label: 'الاختبارات'),
-          NavigationDestination(icon: Icon(Icons.smart_toy_outlined), label: 'المساعد'),
-          NavigationDestination(icon: Icon(Icons.offline_pin_outlined), label: 'المحفوظات'),
-        ],
+      body: pages[_tabIndex.clamp(0, 3)],
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          color: widget.isDarkMode ? const Color(0xFF0E1D2F) : Colors.white,
+          border: Border(top: BorderSide(color: widget.isDarkMode ? Colors.white12 : Colors.black12)),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: SafeArea(
+          top: false,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: List.generate(navItems.length, (i) {
+              final active = _tabIndex == i;
+              final color = active
+                  ? (widget.isDarkMode ? Colors.white : DarbTheme.deepBlue)
+                  : Colors.grey;
+              return Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () {
+                    setState(() => _tabIndex = i);
+                    if (i == 0) {
+                      _loadStats();
+                      _loadLocalCounters();
+                    }
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    decoration: BoxDecoration(
+                      color: active
+                          ? (widget.isDarkMode ? Colors.white.withValues(alpha: 0.12) : DarbTheme.primaryBlue.withValues(alpha: 0.1))
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(navItems[i]['icon'] as IconData, color: color, size: 22),
+                        const SizedBox(height: 3),
+                        Text(
+                          navItems[i]['label'] as String,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11, fontWeight: active ? FontWeight.w800 : FontWeight.w500, color: color),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
+        ),
       ),
     );
   }
@@ -654,30 +740,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
               const SizedBox(height: 8),
-              if (_tracks.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(999)),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<String>(
-                      value: _tracks.any((t) => t['id'].toString() == _trackId) ? _trackId : null,
-                      hint: Text(_trackName, style: const TextStyle(fontSize: 12, color: DarbTheme.deepBlue, fontWeight: FontWeight.bold)),
-                      isDense: true,
-                      dropdownColor: Colors.white,
-                      items: _tracks.map((t) {
-                        return DropdownMenuItem<String>(
-                          value: t['id'].toString(),
-                          child: Text(t['name_ar'] ?? '', style: const TextStyle(fontSize: 12, color: DarbTheme.deepBlue)),
-                        );
-                      }).toList(),
-                      onChanged: (v) {
-                        if (v != null) _changeTrack(v);
-                      },
-                    ),
-                  ),
-                )
-              else
-                Text(_trackName, style: const TextStyle(color: DarbTheme.lightBlue, fontSize: 13)),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(999)),
+                child: const Text('الشهادة السودانية', style: TextStyle(fontSize: 12, color: DarbTheme.deepBlue, fontWeight: FontWeight.bold)),
+              ),
               const SizedBox(height: 8),
               const Text('طريقك نحو فهم أفضل ونتائج أقوى', style: TextStyle(color: DarbTheme.lightBlue, fontSize: 12)),
             ],
@@ -1029,7 +1096,8 @@ class _AllPlanHubScreenState extends State<_AllPlanHubScreen> {
   @override
   Widget build(BuildContext context) {
     final items = [
-      {'cat': 'organize', 'title': 'رفيق المذاكرة', 'sub': 'حد يذاكر معاك ويشرح لك', 'icon': Icons.sentiment_satisfied_alt, 'tap': widget.onOpenAi},
+      {'cat': 'organize', 'title': 'أستاذك الذكي', 'sub': 'يشرح لك الدرس خطوة بخطوة', 'icon': Icons.psychology_sharp, 'tap': widget.onOpenAi},
+      {'cat': 'habits', 'title': 'عاداتي اليومية', 'sub': 'عاداتك الصحية والدينية والدراسية', 'icon': Icons.track_changes_rounded, 'tap': () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MyHabitsScreen()))},
       {'cat': 'habits', 'title': 'نسخة أفضل (حديقتي)', 'sub': 'حاسب نفسك، مصروفي، فضفضة، والورد والأذكار', 'icon': Icons.spa_outlined, 'tap': widget.onOpenGarden},
       {'cat': 'organize', 'title': 'أنشئ جدول مذاكرة', 'sub': 'جدول الأسبوع بموادك وتذكيراته', 'icon': Icons.calendar_month, 'tap': widget.onOpenSchedule},
       {'cat': 'today', 'title': 'مخطط اليوم', 'sub': 'هدفك اليومي وأهم ثلاثة أهداف ومهامك', 'icon': Icons.edit_calendar, 'tap': () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DailyPlannerScreen()))},
