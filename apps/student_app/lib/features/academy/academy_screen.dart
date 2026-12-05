@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/offline/local_db.dart';
 import '../../core/theme/darb_theme.dart';
+import '../ai_tutor/ai_tutor_screen.dart';
+import '../flashcards/flashcards_screen.dart';
 
 class AcademyScreen extends StatefulWidget {
   const AcademyScreen({super.key});
@@ -50,6 +53,7 @@ class _AcademyScreenState extends State<AcademyScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     if (_loading) return const Center(child: CircularProgressIndicator());
     if (_error != null) {
       return Center(
@@ -84,21 +88,25 @@ class _AcademyScreenState extends State<AcademyScreen> {
             child: ExpansionTile(
               initiallyExpanded: sec['slug'] == 'grade-12-core',
               leading: CircleAvatar(
-                backgroundColor: DarbTheme.lightBlue,
-                child: Icon(sec['icon'] as IconData, color: DarbTheme.primaryBlue),
+                backgroundColor: isDark ? DarbTheme.primaryBlue.withOpacity(0.25) : DarbTheme.lightBlue,
+                child: Icon(sec['icon'] as IconData, color: isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue),
               ),
               title: Text(
                 sec['title'] as String,
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: DarbTheme.deepBlue),
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                  color: isDark ? Colors.white : DarbTheme.deepBlue,
+                ),
               ),
               subtitle: Text('${items.length} مواد'),
               children: items.isEmpty
                   ? [const ListTile(title: Text('لا توجد مواد في هذا القسم بعد.'))]
                   : items.map((sub) {
                       return ListTile(
-                        leading: const Icon(Icons.menu_book_outlined, color: DarbTheme.primaryBlue),
+                        leading: Icon(Icons.menu_book_outlined, color: isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue),
                         title: Text(sub['name_ar'] ?? '', style: const TextStyle(fontWeight: FontWeight.w600)),
-                        trailing: const Icon(Icons.arrow_forward_ios, size: 15, color: DarbTheme.primaryBlue),
+                        trailing: Icon(Icons.arrow_forward_ios, size: 15, color: isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue),
                         onTap: () => Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (_) => SubjectUnitsScreen(
@@ -128,7 +136,10 @@ class SubjectUnitsScreen extends StatefulWidget {
 
 class _SubjectUnitsScreenState extends State<SubjectUnitsScreen> {
   List<Map<String, dynamic>> _units = [];
+  Set<String> _completedLessonIds = {};
   bool _loading = true;
+
+  String get _prefsKey => 'completed_lessons_${widget.subjectId}';
 
   @override
   void initState() {
@@ -138,6 +149,8 @@ class _SubjectUnitsScreenState extends State<SubjectUnitsScreen> {
 
   Future<void> _loadUnits() async {
     try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedIds = prefs.getStringList(_prefsKey) ?? [];
       final data = await Supabase.instance.client
           .from('units')
           .select('id, title_ar, lessons(id, title_ar, content_md, summary_md, is_published, lesson_resources(id, title_ar, resource_type, external_url))')
@@ -147,6 +160,7 @@ class _SubjectUnitsScreenState extends State<SubjectUnitsScreen> {
       if (mounted) {
         setState(() {
           _units = List<Map<String, dynamic>>.from(data);
+          _completedLessonIds = savedIds.toSet();
           _loading = false;
         });
       }
@@ -155,81 +169,442 @@ class _SubjectUnitsScreenState extends State<SubjectUnitsScreen> {
     }
   }
 
+  Future<void> _toggleLessonCompleted(String lessonId) async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      if (_completedLessonIds.contains(lessonId)) {
+        _completedLessonIds.remove(lessonId);
+      } else {
+        _completedLessonIds.add(lessonId);
+      }
+    });
+    await prefs.setStringList(_prefsKey, _completedLessonIds.toList());
+  }
+
+  List<Map<String, dynamic>> _publishedLessons(Map<String, dynamic> unit) {
+    return List<Map<String, dynamic>>.from(unit['lessons'] ?? [])
+        .where((l) => l['is_published'] == true)
+        .toList();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final allLessons = _units.expand(_publishedLessons).toList();
+    final totalLessons = allLessons.length;
+    final completedCount = allLessons.where((l) => _completedLessonIds.contains(l['id'].toString())).length;
+    final progress = totalLessons == 0 ? 0.0 : completedCount / totalLessons;
+    final percent = (progress * 100).round();
+
     return Scaffold(
       appBar: AppBar(title: Text(widget.subjectName)),
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: DarbTheme.primaryBlue,
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.auto_awesome),
+        label: const Text('اسأل عن المادة', style: TextStyle(fontWeight: FontWeight.bold)),
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => Scaffold(
+              appBar: AppBar(title: Text('اسأل عن ${widget.subjectName}')),
+              body: const AiTutorScreen(),
+            ),
+          ),
+        ),
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : _units.isEmpty
-              ? const Center(child: Text('لا توجد وحدات أو دروس منشورة في هذه المادة بعد.'))
-              : ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: _units.length,
-                  itemBuilder: (context, i) {
-                    final u = _units[i];
-                    final lessons = List<Map<String, dynamic>>.from(u['lessons'] ?? [])
-                        .where((l) => l['is_published'] == true)
-                        .toList();
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      child: ExpansionTile(
-                        initiallyExpanded: i == 0,
-                        title: Text(u['title_ar'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, color: DarbTheme.deepBlue)),
-                        children: lessons.isEmpty
-                            ? [const ListTile(title: Text('لا توجد دروس منشورة في هذه الوحدة بعد.'))]
-                            : lessons.map((l) {
-                                final resources = List<Map<String, dynamic>>.from(l['lesson_resources'] ?? []);
-                                return ListTile(
-                                  leading: const Icon(Icons.article_outlined, color: DarbTheme.primaryBlue),
-                                  title: Text(l['title_ar'] ?? ''),
-                                  subtitle: resources.isNotEmpty ? Text('${resources.length} مرفق PDF') : null,
-                                  trailing: IconButton(
-                                    icon: const Icon(Icons.download_for_offline_outlined, color: DarbTheme.primaryBlue),
-                                    onPressed: () async {
-                                      await LocalDb.saveLessonOffline(
-                                        id: l['id'].toString(),
-                                        subjectName: widget.subjectName,
-                                        titleAr: l['title_ar'] ?? '',
-                                        contentMd: l['content_md'] ?? '',
-                                        summaryMd: l['summary_md'] ?? '',
-                                      );
-                                      if (context.mounted) {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          const SnackBar(content: Text('تم حفظ الدرس للمذاكرة دون إنترنت')),
-                                        );
-                                      }
-                                    },
+          : RefreshIndicator(
+              onRefresh: _loadUnits,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 92),
+                children: [
+                  // Hero Progress Card
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [DarbTheme.primaryBlue, DarbTheme.deepBlue],
+                        begin: Alignment.topRight,
+                        end: Alignment.bottomLeft,
+                      ),
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: DarbTheme.primaryBlue.withOpacity(0.25),
+                          blurRadius: 12,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 52,
+                              height: 52,
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: const Icon(Icons.menu_book_rounded, color: DarbTheme.primaryBlue, size: 30),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    widget.subjectName,
+                                    style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
                                   ),
-                                  onTap: () => Navigator.of(context).push(
-                                    MaterialPageRoute(
-                                      builder: (_) => LessonReaderScreen(
-                                        lessonId: l['id'].toString(),
-                                        subjectName: widget.subjectName,
-                                        title: l['title_ar'] ?? '',
-                                        content: l['content_md'] ?? '',
-                                        summary: l['summary_md'] ?? '',
-                                        resources: resources,
+                                  const SizedBox(height: 2),
+                                  const Text('الصف الثالث الثانوي', style: TextStyle(color: Colors.white70, fontSize: 13)),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 18),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text('تقدمك في المادة', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                            Text('$completedCount من $totalLessons', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: LinearProgressIndicator(
+                            value: progress,
+                            minHeight: 8,
+                            backgroundColor: Colors.white24,
+                            valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            _heroStatChip(Icons.folder_outlined, '${_units.length} أبواب'),
+                            const SizedBox(width: 8),
+                            _heroStatChip(Icons.menu_book_outlined, '$totalLessons دروس'),
+                            const SizedBox(width: 8),
+                            _heroStatChip(Icons.trending_up, '$percent%'),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Flashcards Card
+                  Card(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                      leading: Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: isDark ? DarbTheme.primaryBlue.withOpacity(0.25) : DarbTheme.lightBlue,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(Icons.style_rounded, color: isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue),
+                      ),
+                      title: Text(
+                        'البطاقات',
+                        style: TextStyle(fontWeight: FontWeight.bold, color: isDark ? Colors.white : DarbTheme.deepBlue),
+                      ),
+                      subtitle: const Text('مساحة حفظ البطاقات والمراجعة المتباعدة'),
+                      trailing: Icon(Icons.arrow_forward_ios, size: 16, color: isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => Scaffold(
+                            appBar: AppBar(title: Text('البطاقات — ${widget.subjectName}')),
+                            body: const FlashcardsScreen(),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Info Banner
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF2B2412) : const Color(0xFFFFF8E6),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: isDark ? const Color(0xFF6B5620) : const Color(0xFFF3D58D),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.info_outline, color: isDark ? const Color(0xFFF5C451) : const Color(0xFFB7791F)),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'جميع الدروس قابلة للتحديث والتحسين المستمر',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: isDark ? const Color(0xFFF5D076) : const Color(0xFF8C5A12),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+
+                  // Learning Path Header
+                  Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: isDark ? DarbTheme.primaryBlue.withOpacity(0.25) : DarbTheme.lightBlue,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(Icons.route_rounded, color: isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'مسار التعلّم',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                                color: isDark ? Colors.white : DarbTheme.deepBlue,
+                              ),
+                            ),
+                            const Text(
+                              'ابدأ من الدرس الأول، ويمكنك فتح أي درس آخر للاطلاع.',
+                              style: TextStyle(fontSize: 12, color: Colors.grey),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+
+                  if (_units.isEmpty)
+                    const Card(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Center(child: Text('لا توجد وحدات أو دروس منشورة في هذه المادة بعد.')),
+                      ),
+                    )
+                  else
+                    ...List.generate(_units.length, (i) {
+                      final u = _units[i];
+                      final lessons = _publishedLessons(u);
+                      final unitDone = lessons.where((l) => _completedLessonIds.contains(l['id'].toString())).length;
+                      final unitProgress = lessons.isEmpty ? 0.0 : unitDone / lessons.length;
+                      final unitPct = (unitProgress * 100).round();
+
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                        child: ExpansionTile(
+                          initiallyExpanded: i == 0,
+                          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                          leading: Container(
+                            width: 38,
+                            height: 38,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: isDark ? DarbTheme.primaryBlue.withOpacity(0.25) : DarbTheme.lightBlue,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              '${i + 1}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                                color: isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue,
+                              ),
+                            ),
+                          ),
+                          title: Text(
+                            u['title_ar'] ?? '',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                              color: isDark ? Colors.white : DarbTheme.deepBlue,
+                            ),
+                          ),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const SizedBox(height: 4),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text('${lessons.length} دروس • $unitDone مكتمل', style: const TextStyle(fontSize: 12)),
+                                  Text('$unitPct%', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(6),
+                                child: LinearProgressIndicator(
+                                  value: unitProgress,
+                                  minHeight: 5,
+                                  backgroundColor: isDark ? Colors.white12 : DarbTheme.lightBlue,
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    unitPct == 100 ? Colors.green : (isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          children: lessons.isEmpty
+                              ? [const ListTile(title: Text('لا توجد دروس منشورة في هذه الوحدة بعد.'))]
+                              : lessons.map((l) {
+                                  final lid = l['id'].toString();
+                                  final isDone = _completedLessonIds.contains(lid);
+                                  final resources = List<Map<String, dynamic>>.from(l['lesson_resources'] ?? []);
+                                  return Container(
+                                    margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                                    decoration: BoxDecoration(
+                                      color: isDark ? DarbTheme.darkBg.withOpacity(0.6) : DarbTheme.lightBlue.withOpacity(0.45),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: isDone
+                                            ? Colors.green.withOpacity(0.5)
+                                            : (isDark ? Colors.white12 : DarbTheme.primaryBlue.withOpacity(0.18)),
                                       ),
                                     ),
-                                  ),
-                                );
-                              }).toList(),
-                      ),
-                    );
-                  },
-                ),
+                                    child: ListTile(
+                                      leading: CircleAvatar(
+                                        backgroundColor: isDone
+                                            ? Colors.green.withOpacity(0.15)
+                                            : (isDark ? DarbTheme.primaryBlue.withOpacity(0.25) : Colors.white),
+                                        child: Icon(
+                                          isDone ? Icons.check_circle : Icons.menu_book_rounded,
+                                          color: isDone ? Colors.green : (isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue),
+                                        ),
+                                      ),
+                                      title: Text(l['title_ar'] ?? '', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                                      subtitle: resources.isNotEmpty
+                                          ? Text('${resources.length} مرفق PDF', style: const TextStyle(fontSize: 12))
+                                          : ((l['summary_md'] ?? '').toString().isNotEmpty
+                                              ? Text(
+                                                  l['summary_md'].toString(),
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: const TextStyle(fontSize: 12),
+                                                )
+                                              : null),
+                                      trailing: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          IconButton(
+                                            tooltip: isDone ? 'إلغاء الإكمال' : 'تحديد كمكتمل',
+                                            icon: Icon(
+                                              isDone ? Icons.check_box : Icons.check_box_outline_blank,
+                                              color: isDone ? Colors.green : Colors.grey,
+                                            ),
+                                            onPressed: () => _toggleLessonCompleted(lid),
+                                          ),
+                                          IconButton(
+                                            tooltip: 'حفظ دون إنترنت',
+                                            icon: Icon(
+                                              Icons.download_for_offline_outlined,
+                                              color: isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue,
+                                            ),
+                                            onPressed: () async {
+                                              await LocalDb.saveLessonOffline(
+                                                id: lid,
+                                                subjectName: widget.subjectName,
+                                                titleAr: l['title_ar'] ?? '',
+                                                contentMd: l['content_md'] ?? '',
+                                                summaryMd: l['summary_md'] ?? '',
+                                              );
+                                              if (context.mounted) {
+                                                ScaffoldMessenger.of(context).showSnackBar(
+                                                  const SnackBar(content: Text('تم حفظ الدرس للمذاكرة دون إنترنت')),
+                                                );
+                                              }
+                                            },
+                                          ),
+                                        ],
+                                      ),
+                                      onTap: () async {
+                                        final changed = await Navigator.of(context).push<bool>(
+                                          MaterialPageRoute(
+                                            builder: (_) => LessonReaderScreen(
+                                              lessonId: lid,
+                                              subjectName: widget.subjectName,
+                                              title: l['title_ar'] ?? '',
+                                              content: l['content_md'] ?? '',
+                                              summary: l['summary_md'] ?? '',
+                                              resources: resources,
+                                              isCompleted: isDone,
+                                              onToggleComplete: () => _toggleLessonCompleted(lid),
+                                            ),
+                                          ),
+                                        );
+                                        if (changed == true && mounted) setState(() {});
+                                      },
+                                    ),
+                                  );
+                                }).toList(),
+                        ),
+                      );
+                    }),
+                ],
+              ),
+            ),
+    );
+  }
+
+  Widget _heroStatChip(IconData icon, String label) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(0.18),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: Colors.white, size: 15),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
 
-class LessonReaderScreen extends StatelessWidget {
+class LessonReaderScreen extends StatefulWidget {
   final String lessonId;
   final String subjectName;
   final String title;
   final String content;
   final String summary;
   final List<Map<String, dynamic>> resources;
+  final bool isCompleted;
+  final Future<void> Function()? onToggleComplete;
 
   const LessonReaderScreen({
     super.key,
@@ -239,23 +614,52 @@ class LessonReaderScreen extends StatelessWidget {
     required this.content,
     required this.summary,
     this.resources = const [],
+    this.isCompleted = false,
+    this.onToggleComplete,
   });
 
   @override
+  State<LessonReaderScreen> createState() => _LessonReaderScreenState();
+}
+
+class _LessonReaderScreenState extends State<LessonReaderScreen> {
+  late bool _completed;
+
+  @override
+  void initState() {
+    super.initState();
+    _completed = widget.isCompleted;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
       appBar: AppBar(
-        title: Text(title),
+        title: Text(widget.title),
         actions: [
           IconButton(
+            tooltip: 'اسأل عن الدرس',
+            icon: const Icon(Icons.auto_awesome),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => Scaffold(
+                  appBar: AppBar(title: Text('اسأل عن ${widget.subjectName}')),
+                  body: const AiTutorScreen(),
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'حفظ دون إنترنت',
             icon: const Icon(Icons.download_for_offline_outlined),
             onPressed: () async {
               await LocalDb.saveLessonOffline(
-                id: lessonId,
-                subjectName: subjectName,
-                titleAr: title,
-                contentMd: content,
-                summaryMd: summary,
+                id: widget.lessonId,
+                subjectName: widget.subjectName,
+                titleAr: widget.title,
+                contentMd: widget.content,
+                summaryMd: widget.summary,
               );
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -269,46 +673,72 @@ class LessonReaderScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(18),
         children: [
-          Text(subjectName, style: const TextStyle(color: DarbTheme.primaryBlue, fontWeight: FontWeight.bold)),
+          Text(
+            widget.subjectName,
+            style: TextStyle(
+              color: isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
           const SizedBox(height: 6),
-          Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: DarbTheme.deepBlue)),
+          Text(
+            widget.title,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+              color: isDark ? Colors.white : DarbTheme.deepBlue,
+            ),
+          ),
           const SizedBox(height: 16),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                content.isEmpty ? 'لم يُضف نص الشرح بعد.' : content,
+                widget.content.isEmpty ? 'لم يُضف نص الشرح بعد.' : widget.content,
                 style: const TextStyle(fontSize: 15, height: 1.7),
               ),
             ),
           ),
-          if (summary.isNotEmpty) ...[
+          if (widget.summary.isNotEmpty) ...[
             const SizedBox(height: 14),
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: DarbTheme.lightBlue,
+                color: isDark ? DarbTheme.primaryBlue.withOpacity(0.18) : DarbTheme.lightBlue,
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('ملخص الدرس', style: TextStyle(fontWeight: FontWeight.bold, color: DarbTheme.deepBlue)),
+                  Text(
+                    'ملخص الدرس',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? DarbTheme.darkAccent : DarbTheme.deepBlue,
+                    ),
+                  ),
                   const SizedBox(height: 6),
-                  Text(summary, style: const TextStyle(fontSize: 14, height: 1.6)),
+                  Text(widget.summary, style: const TextStyle(fontSize: 14, height: 1.6)),
                 ],
               ),
             ),
           ],
-          if (resources.isNotEmpty) ...[
+          if (widget.resources.isNotEmpty) ...[
             const SizedBox(height: 16),
-            const Text('المرفقات وملفات PDF', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: DarbTheme.deepBlue)),
+            Text(
+              'المرفقات وملفات PDF',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+                color: isDark ? Colors.white : DarbTheme.deepBlue,
+              ),
+            ),
             const SizedBox(height: 8),
-            ...resources.map((r) => Card(
+            ...widget.resources.map((r) => Card(
                   child: ListTile(
                     leading: const Icon(Icons.picture_as_pdf, color: Colors.red),
                     title: Text(r['title_ar'] ?? 'ملف PDF'),
-                    trailing: const Icon(Icons.open_in_new, color: DarbTheme.primaryBlue),
+                    trailing: Icon(Icons.open_in_new, color: isDark ? DarbTheme.darkAccent : DarbTheme.primaryBlue),
                     onTap: () async {
                       final url = r['external_url']?.toString() ?? '';
                       if (url.isNotEmpty) {
@@ -317,6 +747,26 @@ class LessonReaderScreen extends StatelessWidget {
                     },
                   ),
                 )),
+          ],
+          if (widget.onToggleComplete != null) ...[
+            const SizedBox(height: 22),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _completed ? Colors.green : DarbTheme.primaryBlue,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              icon: Icon(_completed ? Icons.check_circle : Icons.check_circle_outline),
+              label: Text(
+                _completed ? 'تمت مذاكرة الدرس ✓' : 'تحديد الدرس كمكتمل',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+              ),
+              onPressed: () async {
+                await widget.onToggleComplete!();
+                if (mounted) setState(() => _completed = !_completed);
+              },
+            ),
           ],
         ],
       ),
