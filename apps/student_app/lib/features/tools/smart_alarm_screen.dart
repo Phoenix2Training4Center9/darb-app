@@ -1,3 +1,4 @@
+import 'package:audioplayers/audioplayers.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -17,7 +18,10 @@ class _SmartAlarmScreenState extends State<SmartAlarmScreen> {
   TimeOfDay _fajrTime = const TimeOfDay(hour: 4, minute: 45);
   int _beforeFajrMinutes = 60; // 30, 60, 90, 120
   String _city = 'الخرطوم';
-  String _challengeType = 'math'; // 'math', 'walk', 'stand'
+  String _challengeType = 'math';
+  String _soundKey = 'alarm_chime';
+  final AudioPlayer _previewPlayer = AudioPlayer();
+  static const _tones = [('alarm_chime', 'رنين صافي (بدون موسيقى)'), ('alarm_bell', 'جرس تنبيه كلاسيكي'), ('alarm_pulse', 'نبض رقمي واضح')];
   bool _alarmEnabled = false;
 
   static const _sudanCities = <String, TimeOfDay>{
@@ -33,6 +37,8 @@ class _SmartAlarmScreenState extends State<SmartAlarmScreen> {
   @override
   void initState() {
     super.initState();
+    _alarmPlayer.setReleaseMode(ReleaseMode.loop);
+    _alarmPlayer.play(AssetSource('audio/${widget.soundKey}.wav'));
     _load();
   }
 
@@ -47,6 +53,7 @@ class _SmartAlarmScreenState extends State<SmartAlarmScreen> {
         _beforeFajrMinutes = p.getInt('alarm_before_fajr') ?? 60;
         _city = p.getString('alarm_city') ?? 'الخرطوم';
         _challengeType = p.getString('alarm_challenge') ?? 'math';
+        _soundKey = p.getString('alarm_sound') ?? 'alarm_chime';
         _alarmEnabled = p.getBool('alarm_enabled') ?? false;
       });
     }
@@ -65,6 +72,7 @@ class _SmartAlarmScreenState extends State<SmartAlarmScreen> {
     await p.setInt('alarm_before_fajr', _beforeFajrMinutes);
     await p.setString('alarm_city', _city);
     await p.setString('alarm_challenge', _challengeType);
+    await p.setString('alarm_sound', _soundKey);
     await p.setBool('alarm_enabled', enable);
     setState(() => _alarmEnabled = enable);
 
@@ -91,11 +99,24 @@ class _SmartAlarmScreenState extends State<SmartAlarmScreen> {
     }
   }
 
+  @override
+  void dispose() {
+    _alarmPlayer.stop();
+    _alarmPlayer.dispose();
+    _previewPlayer.dispose();
+    super.dispose();
+  }
+
+  Future<void> _previewTone(String key) async {
+    await _previewPlayer.stop();
+    await _previewPlayer.play(AssetSource('audio/$key.wav'));
+  }
+
   void _launchChallengeTest() {
     Navigator.of(context).push(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => _AlarmChallengeLockScreen(challengeType: _challengeType),
+        builder: (_) => _AlarmChallengeLockScreen(challengeType: _challengeType, soundKey: _soundKey),
       ),
     );
   }
@@ -273,13 +294,15 @@ class _SmartAlarmScreenState extends State<SmartAlarmScreen> {
 
 class _AlarmChallengeLockScreen extends StatefulWidget {
   final String challengeType;
-  const _AlarmChallengeLockScreen({required this.challengeType});
+  final String soundKey;
+  const _AlarmChallengeLockScreen({required this.challengeType, this.soundKey = 'alarm_chime'});
 
   @override
   State<_AlarmChallengeLockScreen> createState() => _AlarmChallengeLockScreenState();
 }
 
 class _AlarmChallengeLockScreenState extends State<_AlarmChallengeLockScreen> {
+  final AudioPlayer _alarmPlayer = AudioPlayer();
   late int _a, _b, _c, _expected;
   final _ansCtrl = TextEditingController();
   String? _errorMsg;
@@ -294,6 +317,8 @@ class _AlarmChallengeLockScreenState extends State<_AlarmChallengeLockScreen> {
   @override
   void initState() {
     super.initState();
+    _alarmPlayer.setReleaseMode(ReleaseMode.loop);
+    _alarmPlayer.play(AssetSource('audio/${widget.soundKey}.wav'));
     final rnd = Random();
     _a = 12 + rnd.nextInt(18);
     _b = 4 + rnd.nextInt(9);
@@ -322,6 +347,8 @@ class _AlarmChallengeLockScreenState extends State<_AlarmChallengeLockScreen> {
 
   @override
   void dispose() {
+    _alarmPlayer.stop();
+    _alarmPlayer.dispose();
     _accelSub?.cancel();
     _pulseTimer?.cancel();
     _ansCtrl.dispose();

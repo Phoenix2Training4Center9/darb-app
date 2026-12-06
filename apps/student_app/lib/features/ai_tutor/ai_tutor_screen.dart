@@ -8,7 +8,8 @@ import '../../core/widgets/formatted_ai_view.dart';
 
 class AiTutorScreen extends StatefulWidget {
   final String? subjectName;
-  const AiTutorScreen({super.key, this.subjectName});
+  final String? initialPrompt;
+  const AiTutorScreen({super.key, this.subjectName, this.initialPrompt});
 
   @override
   State<AiTutorScreen> createState() => _AiTutorScreenState();
@@ -21,22 +22,29 @@ class _AiTutorScreenState extends State<AiTutorScreen> {
   final List<Map<String, String>> _messages = [
     {
       'sender': 'assistant',
-      'text': '## أهلاً بك في المدرس الذكي\nاسألني في أي مادة من المنهج السوداني، أو صوّر مسألة بالكاميرا، أو الصق ملخصاً في وضع **دفتر المعرفة** لألخصه وأصنع لك أسئلة تدريبية.',
+      'text': '## أستاذك الذكي جاهز لمساعدتك\nاكتب أي درس أو نقطة غامضة في المنهج السوداني، أو التقط صورة لمسألة، وسأشرحها لك خطوة بخطوة مع القوانين والأمثلة الامتحانية.',
     }
   ];
   String _mode = 'tutor';
   bool _sending = false;
   int? _remaining;
   String? _pendingImageBase64;
+  String? _lastFailedPrompt;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialPrompt != null && widget.initialPrompt!.trim().isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _send(widget.initialPrompt));
+    }
+  }
 
   Future<void> _pickImage(ImageSource source) async {
     try {
       final file = await _picker.pickImage(source: source, imageQuality: 70, maxWidth: 1200);
       if (file == null) return;
       final bytes = await file.readAsBytes();
-      if (mounted) {
-        setState(() => _pendingImageBase64 = base64Encode(bytes));
-      }
+      if (mounted) setState(() => _pendingImageBase64 = base64Encode(bytes));
     } catch (_) {}
   }
 
@@ -47,9 +55,10 @@ class _AiTutorScreenState extends State<AiTutorScreen> {
     if (quickPrompt == null) _ctrl.clear();
 
     setState(() {
+      _lastFailedPrompt = null;
       _messages.add({
         'sender': 'student',
-        'text': img != null ? (text.isEmpty ? '📷 [صورة مسألة للتحليل والحل]' : '📷 $text') : text,
+        'text': img != null ? (text.isEmpty ? 'صورة مسألة للحل والشرح' : text) : text,
       });
       _pendingImageBase64 = null;
       _sending = true;
@@ -59,7 +68,7 @@ class _AiTutorScreenState extends State<AiTutorScreen> {
       final token = Supabase.instance.client.auth.currentSession?.accessToken;
       if (token == null) {
         setState(() {
-          _messages.add({'sender': 'assistant', 'text': 'يرجى تسجيل الدخول أولاً.'});
+          _messages.add({'sender': 'assistant', 'text': 'يرجى تسجيل الدخول أولاً لاستخدام أستاذك الذكي.'});
           _sending = false;
         });
         return;
@@ -74,13 +83,9 @@ class _AiTutorScreenState extends State<AiTutorScreen> {
 
       final res = await http.post(
         Uri.parse(_endpoint),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
+        headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
         body: jsonEncode(payload),
       );
-
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       if (res.statusCode == 200) {
         setState(() {
@@ -88,150 +93,198 @@ class _AiTutorScreenState extends State<AiTutorScreen> {
           if (data['remaining_today'] is int) _remaining = data['remaining_today'] as int;
         });
       } else {
+        _lastFailedPrompt = text;
+        if (quickPrompt == null && _ctrl.text.isEmpty) _ctrl.text = text;
         setState(() {
           _messages.add({'sender': 'assistant', 'text': data['error']?.toString() ?? 'تعذر الاتصال بالمساعد.'});
         });
       }
     } catch (_) {
+      _lastFailedPrompt = text;
+      if (quickPrompt == null && _ctrl.text.isEmpty) _ctrl.text = text;
       setState(() {
-        _messages.add({'sender': 'assistant', 'text': 'تعذر الاتصال بالخادم، تأكد من الإنترنت.'});
+        _messages.add({'sender': 'assistant', 'text': 'الشبكة ضعيفة الآن؛ احتفظنا بسؤالك ويمكنك إعادة المحاولة.'});
       });
     } finally {
       if (mounted) setState(() => _sending = false);
     }
   }
 
+  void _openAttachMenu() {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.camera_alt_rounded, color: DarbTheme.primaryBlue),
+                title: const Text('تصوير مسألة بالكاميرا'),
+                onTap: () { Navigator.pop(context); _pickImage(ImageSource.camera); },
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_rounded, color: DarbTheme.primaryBlue),
+                title: const Text('اختيار صورة من الاستوديو'),
+                onTap: () { Navigator.pop(context); _pickImage(ImageSource.gallery); },
+              ),
+              ListTile(
+                leading: Icon(_mode == 'notebook' ? Icons.school_rounded : Icons.menu_book_rounded, color: DarbTheme.primaryBlue),
+                title: Text(_mode == 'notebook' ? 'التبديل لوضع المدرس الذكي' : 'التبديل لوضع دفتر المعرفة'),
+                onTap: () {
+                  Navigator.pop(context);
+                  setState(() => _mode = _mode == 'notebook' ? 'tutor' : 'notebook');
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
-          child: Row(
-            children: [
-              Expanded(
-                child: SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'tutor', label: Text('المدرس الذكي')),
-                    ButtonSegment(value: 'notebook', label: Text('دفتر المعرفة')),
-                  ],
-                  selected: {_mode},
-                  onSelectionChanged: (v) => setState(() => _mode = v.first),
-                ),
-              ),
-              if (_remaining != null) ...[
-                const SizedBox(width: 8),
-                Chip(label: Text('متبقي: $_remaining')),
-              ],
-            ],
-          ),
-        ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-          child: Row(
-            children: [
-              ActionChip(
-                avatar: const Icon(Icons.camera_alt_rounded, size: 16),
-                label: const Text('صوّر مسألة للحل'),
-                onPressed: () => _pickImage(ImageSource.camera),
-              ),
-              const SizedBox(width: 6),
-              ActionChip(label: const Text('اشرح لي خطوة بخطوة'), onPressed: () => _send('اشرح لي هذا القانون وفق المنهج السوداني بالعربية مع مثال بسيط')),
-              const SizedBox(width: 6),
-              ActionChip(label: const Text('اختبرني بسؤال'), onPressed: () => _send('اطرح علي سؤالاً تدريبياً في الشهادة السودانية ثم صحح إجابتي')),
-            ],
-          ),
-        ),
-        Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.all(14),
-            itemCount: _messages.length,
-            itemBuilder: (context, i) {
-              final m = _messages[i];
-              final isMe = m['sender'] == 'student';
-              return Align(
-                alignment: isMe ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
-                child: Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(14),
-                  constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.90),
-                  decoration: BoxDecoration(
-                    color: isMe
-                        ? DarbTheme.primaryBlue
-                        : (isDark ? const Color(0xFF132940) : Colors.white),
-                    borderRadius: BorderRadius.circular(16),
-                    border: isMe ? null : Border.all(color: DarbTheme.primaryBlue.withValues(alpha: 0.2)),
-                  ),
-                  child: isMe
-                      ? Text(m['text'] ?? '', style: const TextStyle(color: Colors.white, fontSize: 15, height: 1.5))
-                      : FormattedAiView(content: m['text'] ?? '', showCopyButton: i > 0),
-                ),
-              );
-            },
-          ),
-        ),
-        if (_pendingImageBase64 != null)
-          Container(
-            margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: DarbTheme.primaryBlue.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
-            ),
+    return Scaffold(
+      appBar: widget.subjectName != null ? AppBar(title: Text('أستاذك — ${widget.subjectName}')) : null,
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
             child: Row(
               children: [
-                const Icon(Icons.image_rounded, color: DarbTheme.primaryBlue, size: 20),
-                const SizedBox(width: 8),
-                const Expanded(child: Text('تم إرفاق صورة المسألة — أضف سؤالك أو اضغط إرسال', style: TextStyle(fontSize: 12))),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded, size: 18),
-                  onPressed: () => setState(() => _pendingImageBase64 = null),
+                ActionChip(
+                  avatar: const Icon(Icons.auto_awesome_rounded, size: 17, color: DarbTheme.primaryBlue),
+                  label: const Text('صوّر مسألة أو ابدأ شرحاً تفاعلياً', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                  onPressed: _openAttachMenu,
                 ),
-              ],
-            ),
-          ),
-        if (_sending) const LinearProgressIndicator(minHeight: 2),
-        SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
-            child: Row(
-              children: [
-                IconButton(
-                  tooltip: 'الكاميرا',
-                  icon: const Icon(Icons.camera_alt_rounded, color: DarbTheme.primaryBlue),
-                  onPressed: _sending ? null : () => _pickImage(ImageSource.camera),
-                ),
-                IconButton(
-                  tooltip: 'المعرض',
-                  icon: const Icon(Icons.photo_library_rounded, color: DarbTheme.primaryBlue),
-                  onPressed: _sending ? null : () => _pickImage(ImageSource.gallery),
-                ),
-                Expanded(
-                  child: TextField(
-                    controller: _ctrl,
-                    minLines: 1,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      hintText: 'اكتب سؤالك هنا...',
-                      border: OutlineInputBorder(),
-                      isDense: true,
+                const Spacer(),
+                if (_remaining != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: DarbTheme.primaryBlue.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(999),
                     ),
+                    child: Text('متبقي: $_remaining', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: DarbTheme.primaryBlue)),
                   ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: DarbTheme.primaryBlue),
-                  onPressed: _sending ? null : () => _send(),
-                  child: const Icon(Icons.send_rounded),
-                ),
               ],
             ),
           ),
-        ),
-      ],
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 14),
+              itemCount: _messages.length + (_sending ? 1 : 0),
+              itemBuilder: (ctx, i) {
+                if (i == _messages.length) {
+                  return const Padding(
+                    padding: EdgeInsets.all(14),
+                    child: Row(
+                      children: [
+                        SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                        SizedBox(width: 10),
+                        Text('جاري إعداد الشرح المفصل...'),
+                      ],
+                    ),
+                  );
+                }
+                final msg = _messages[i];
+                final isUser = msg['sender'] == 'student';
+                return Align(
+                  alignment: isUser ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
+                  child: Container(
+                    margin: const EdgeInsets.symmetric(vertical: 6),
+                    padding: const EdgeInsets.all(14),
+                    constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.88),
+                    decoration: BoxDecoration(
+                      color: isUser
+                          ? DarbTheme.primaryBlue
+                          : (isDark ? DarbTheme.darkCard : Colors.white),
+                      borderRadius: BorderRadius.circular(18),
+                      border: isUser ? null : Border.all(color: isDark ? const Color(0xFF284768) : const Color(0xFFD9E7F4)),
+                    ),
+                    child: isUser
+                        ? Text(msg['text'] ?? '', style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w600))
+                        : FormattedAiView(content: msg['text'] ?? ''),
+                  ),
+                );
+              },
+            ),
+          ),
+          if (_lastFailedPrompt != null)
+            TextButton.icon(
+              onPressed: () => _send(_lastFailedPrompt),
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('إعادة إرسال السؤال الأخير'),
+            ),
+          if (_pendingImageBase64 != null)
+            Container(
+              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(color: DarbTheme.lightBlue, borderRadius: BorderRadius.circular(12)),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.image_rounded, size: 16, color: DarbTheme.primaryBlue),
+                  const SizedBox(width: 6),
+                  const Text('صورة جاهزة للإرسال', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: DarbTheme.deepBlue)),
+                  IconButton(icon: const Icon(Icons.close, size: 16), onPressed: () => setState(() => _pendingImageBase64 = null)),
+                ],
+              ),
+            ),
+          // Sleek Pill Input Bar matching 1000183053.jpg
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF172B42) : Colors.white,
+                  borderRadius: BorderRadius.circular(32),
+                  border: Border.all(color: isDark ? const Color(0xFF2B4B6E) : const Color(0xFFD0E1F0)),
+                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 12, offset: const Offset(0, 3))],
+                ),
+                child: Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.add_rounded, size: 24),
+                      color: DarbTheme.primaryBlue,
+                      onPressed: _openAttachMenu,
+                    ),
+                    Expanded(
+                      child: TextField(
+                        controller: _ctrl,
+                        minLines: 1,
+                        maxLines: 4,
+                        decoration: InputDecoration(
+                          hintText: _mode == 'notebook' ? 'الصق نصاً لتلخيصه في دفتر المعرفة...' : 'كيف يمكنني مساعدتك الآن؟',
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          filled: false,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                        ),
+                        onSubmitted: (_) => _send(),
+                      ),
+                    ),
+                    CircleAvatar(
+                      radius: 20,
+                      backgroundColor: DarbTheme.primaryBlue,
+                      child: IconButton(
+                        icon: const Icon(Icons.send_rounded, color: Colors.white, size: 18),
+                        onPressed: _sending ? null : () => _send(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

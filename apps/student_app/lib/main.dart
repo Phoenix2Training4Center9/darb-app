@@ -8,6 +8,7 @@ import 'core/notifications/notification_service.dart';
 import 'core/theme/darb_theme.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/home/home_screen.dart';
+import 'features/onboarding/onboarding_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -30,22 +31,25 @@ class _DarbAppState extends State<DarbApp> {
   Locale _locale = const Locale('ar');
   ThemeMode _themeMode = ThemeMode.light;
   bool _showSplash = true;
+  bool _seenOnboarding = true;
   bool _isGuest = false;
 
   @override
   void initState() {
     super.initState();
     _loadPrefs();
+    Future.delayed(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _showSplash = false);
+    });
   }
 
   Future<void> _loadPrefs() async {
     final prefs = await SharedPreferences.getInstance();
-    final isDark = prefs.getBool('darb_dark_mode') ?? false;
-    final guest = prefs.getBool('darb_guest_mode') ?? false;
     if (mounted) {
       setState(() {
-        _themeMode = isDark ? ThemeMode.dark : ThemeMode.light;
-        _isGuest = guest;
+        _themeMode = (prefs.getBool('darb_dark_mode') ?? false) ? ThemeMode.dark : ThemeMode.light;
+        _isGuest = prefs.getBool('darb_guest_mode') ?? false;
+        _seenOnboarding = prefs.getBool('darb_seen_onboarding') ?? false;
       });
     }
   }
@@ -65,6 +69,47 @@ class _DarbAppState extends State<DarbApp> {
 
   @override
   Widget build(BuildContext context) {
+    Widget home;
+    if (_showSplash) {
+      home = const Scaffold(
+        backgroundColor: DarbTheme.deepBlue,
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.school_rounded, color: Colors.white, size: 64),
+              SizedBox(height: 12),
+              Text('دَرْب | DARB', style: TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w900)),
+              SizedBox(height: 6),
+              Text('طريقك نحو فهم أفضل ونتائج أقوى', style: TextStyle(color: Colors.white70, fontSize: 13)),
+            ],
+          ),
+        ),
+      );
+    } else if (!_seenOnboarding) {
+      home = OnboardingScreen(onComplete: () => setState(() => _seenOnboarding = true));
+    } else {
+      home = StreamBuilder<AuthState>(
+        stream: Supabase.instance.client.auth.onAuthStateChange,
+        builder: (context, _) {
+          final session = Supabase.instance.client.auth.currentSession;
+          if (session == null && !_isGuest) {
+            return AuthScreen(onGuestEnter: () => setState(() => _isGuest = true));
+          }
+          return HomeScreen(
+            onToggleLocale: _toggleLocale,
+            onToggleTheme: _toggleTheme,
+            isDarkMode: _themeMode == ThemeMode.dark,
+            onExitGuest: () async {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setBool('darb_guest_mode', false);
+              if (mounted) setState(() => _isGuest = false);
+            },
+          );
+        },
+      );
+    }
+
     return MaterialApp(
       title: 'دَرْب | DARB',
       debugShowCheckedModeBanner: false,
@@ -78,163 +123,7 @@ class _DarbAppState extends State<DarbApp> {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      home: _showSplash
-          ? _AnimatedSplashScreen(
-              onFinish: () {
-                if (mounted) setState(() => _showSplash = false);
-              },
-            )
-          : StreamBuilder<AuthState>(
-              stream: Supabase.instance.client.auth.onAuthStateChange,
-              builder: (context, snapshot) {
-                final session = Supabase.instance.client.auth.currentSession;
-                if (session == null && !_isGuest) {
-                  return AuthScreen(
-                    onGuestEnter: () => setState(() => _isGuest = true),
-                  );
-                }
-                return HomeScreen(
-                  onToggleLocale: _toggleLocale,
-                  onToggleTheme: _toggleTheme,
-                  isDarkMode: _themeMode == ThemeMode.dark,
-                  onExitGuest: () async {
-                    final prefs = await SharedPreferences.getInstance();
-                    await prefs.setBool('darb_guest_mode', false);
-                    if (mounted) setState(() => _isGuest = false);
-                  },
-                );
-              },
-            ),
-    );
-  }
-}
-
-class _AnimatedSplashScreen extends StatefulWidget {
-  final VoidCallback onFinish;
-  const _AnimatedSplashScreen({required this.onFinish});
-
-  @override
-  State<_AnimatedSplashScreen> createState() => _AnimatedSplashScreenState();
-}
-
-class _AnimatedSplashScreenState extends State<_AnimatedSplashScreen> with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-  late final Animation<double> _scaleAnim;
-  late final Animation<double> _fadeAnim;
-  Timer? _doneTimer;
-
-  static const _tips = [
-    '«من سلك طريقاً يلتمس فيه علماً سهّل الله له به طريقاً إلى الجنة»',
-    'خطوة يومية ثابتة تصنع فرقاً كبيراً في الشهادة السودانية',
-    'الفهم العميق والمراجعة المستمرة هما مفتاح التفوق',
-  ];
-  late final String _tip;
-
-  @override
-  void initState() {
-    super.initState();
-    _tip = _tips[DateTime.now().second % _tips.length];
-    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..forward();
-    _scaleAnim = CurvedAnimation(parent: _ctrl, curve: Curves.easeOutBack);
-    _fadeAnim = CurvedAnimation(parent: _ctrl, curve: Curves.easeIn);
-    _doneTimer = Timer(const Duration(milliseconds: 1700), widget.onFinish);
-  }
-
-  @override
-  void dispose() {
-    _doneTimer?.cancel();
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: widget.onFinish,
-      child: Scaffold(
-        body: Container(
-          width: double.infinity,
-          height: double.infinity,
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topRight,
-              end: Alignment.bottomLeft,
-              colors: [Color(0xFF0C2742), DarbTheme.deepBlue, DarbTheme.primaryBlue],
-            ),
-          ),
-          child: SafeArea(
-            child: Stack(
-              children: [
-                Positioned(
-                  top: -60,
-                  left: -60,
-                  child: Container(
-                    width: 220,
-                    height: 220,
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: 0.05)),
-                  ),
-                ),
-                Positioned(
-                  bottom: -80,
-                  right: -50,
-                  child: Container(
-                    width: 260,
-                    height: 260,
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: 0.06)),
-                  ),
-                ),
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 28),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        ScaleTransition(
-                          scale: _scaleAnim,
-                          child: Container(
-                            width: 104,
-                            height: 104,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0070FF),
-                              borderRadius: BorderRadius.circular(28),
-                              boxShadow: [
-                                BoxShadow(color: Colors.lightBlueAccent.withValues(alpha: 0.45), blurRadius: 28, spreadRadius: 4),
-                              ],
-                              border: Border.all(color: Colors.white.withValues(alpha: 0.35), width: 2),
-                            ),
-                            child: const Icon(Icons.trending_up_rounded, size: 60, color: Colors.white),
-                          ),
-                        ),
-                        const SizedBox(height: 22),
-                        FadeTransition(
-                          opacity: _fadeAnim,
-                          child: Column(
-                            children: [
-                              const Text('دَرْب  |  DARB', style: TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w900)),
-                              const SizedBox(height: 8),
-                              Text('طريقك نحو فهم أفضل ونتائج أقوى', textAlign: TextAlign.center, style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 16, fontWeight: FontWeight.w600)),
-                              const SizedBox(height: 24),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
-                                ),
-                                child: Text(_tip, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 13.5, height: 1.6)),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      home: AnimatedSwitcher(duration: const Duration(milliseconds: 350), child: home),
     );
   }
 }

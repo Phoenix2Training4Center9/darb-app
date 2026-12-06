@@ -56,6 +56,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<Map<String, dynamic>> _pendingSync = [];
   List<Map<String, dynamic>> _tasks = [];
   final _taskCtrl = TextEditingController();
+  Map<String, String> _appSettings = {'website_url': 'https://darb-app-five.vercel.app/home'};
 
   @override
   void initState() {
@@ -68,6 +69,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadStats();
     _loadOffline();
     _loadLocalCounters();
+    _loadAppSettings();
   }
 
   @override
@@ -75,6 +77,68 @@ class _HomeScreenState extends State<HomeScreen> {
     _countdownTimer?.cancel();
     _taskCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadAppSettings() async {
+    try {
+      final rows = await Supabase.instance.client.from('app_settings').select('key, value');
+      final m = <String, String>{'website_url': 'https://darb-app-five.vercel.app/home'};
+      for (final r in rows) {
+        final v = (r['value'] ?? '').toString().trim();
+        if (v.isNotEmpty) m[r['key'].toString()] = v;
+      }
+      if (mounted) setState(() => _appSettings = m);
+    } catch (_) {}
+  }
+
+  void _openChannelsSheet() {
+    final tg = _appSettings['telegram_url'] ?? '';
+    final fb = _appSettings['facebook_url'] ?? '';
+    final web = _appSettings['website_url'] ?? 'https://darb-app-five.vercel.app/home';
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('قنوات منصة دَرْب الرسمية', textAlign: TextAlign.center, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 12),
+              ListTile(
+                leading: const CircleAvatar(backgroundColor: Color(0xFF0088CC), child: Icon(Icons.send_rounded, color: Colors.white)),
+                title: const Text('قناة تيلجرام'),
+                subtitle: Text(tg.isEmpty ? 'سيتم إضافة الرابط قريباً من الإدارة' : tg, maxLines: 1, overflow: TextOverflow.ellipsis),
+                onTap: tg.isEmpty ? null : () => launchUrl(Uri.parse(tg), mode: LaunchMode.externalApplication),
+              ),
+              ListTile(
+                leading: const CircleAvatar(backgroundColor: Color(0xFF1877F2), child: Icon(Icons.facebook_rounded, color: Colors.white)),
+                title: const Text('صفحة فيسبوك'),
+                subtitle: Text(fb.isEmpty ? 'سيتم إضافة الرابط قريباً من الإدارة' : fb, maxLines: 1, overflow: TextOverflow.ellipsis),
+                onTap: fb.isEmpty ? null : () => launchUrl(Uri.parse(fb), mode: LaunchMode.externalApplication),
+              ),
+              ListTile(
+                leading: const CircleAvatar(backgroundColor: DarbTheme.primaryBlue, child: Icon(Icons.language_rounded, color: Colors.white)),
+                title: const Text('الموقع الإلكتروني'),
+                subtitle: Text(web, maxLines: 1, overflow: TextOverflow.ellipsis),
+                onTap: () => launchUrl(Uri.parse(web), mode: LaunchMode.externalApplication),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openWhatsApp() {
+    final wa = (_appSettings['whatsapp_number'] ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+    if (wa.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('لم يتم إضافة رقم الواتساب بعد في لوحة الإدارة.')));
+      return;
+    }
+    launchUrl(Uri.parse('https://wa.me/$wa'), mode: LaunchMode.externalApplication);
   }
 
   void _updateRemaining() {
@@ -452,6 +516,16 @@ class _HomeScreenState extends State<HomeScreen> {
             },
           ),
           ListTile(
+            leading: const Icon(Icons.campaign_rounded, color: DarbTheme.primaryBlue),
+            title: const Text('قناة المنصة (تيلجرام • فيسبوك • الموقع)'),
+            onTap: () { Navigator.pop(context); _openChannelsSheet(); },
+          ),
+          ListTile(
+            leading: const Icon(Icons.chat_rounded, color: Color(0xFF1B8A5A)),
+            title: const Text('تواصل معنا (واتساب)'),
+            onTap: () { Navigator.pop(context); _openWhatsApp(); },
+          ),
+          ListTile(
             leading: const Icon(Icons.delete_forever_outlined, color: Colors.redAccent),
             title: const Text('حذف الحساب والبيانات', style: TextStyle(color: Colors.redAccent)),
             onTap: () { Navigator.pop(context); _openPrivacyDialog(); },
@@ -506,25 +580,30 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      body: pages[_tabIndex.clamp(0, 3)],
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: widget.isDarkMode ? const Color(0xFF0E1D2F) : Colors.white,
-          border: Border(top: BorderSide(color: widget.isDarkMode ? Colors.white12 : Colors.black12)),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        child: SafeArea(
-          top: false,
+      body: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 260),
+        switchInCurve: Curves.easeOutCubic,
+        child: KeyedSubtree(key: ValueKey(_tabIndex), child: pages[_tabIndex.clamp(0, 3)]),
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          decoration: BoxDecoration(
+            color: widget.isDarkMode ? const Color(0xFF13263B) : Colors.white,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: widget.isDarkMode ? const Color(0xFF254160) : const Color(0xFFD9E7F4)),
+            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 18, offset: const Offset(0, 4))],
+          ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: List.generate(navItems.length, (i) {
               final active = _tabIndex == i;
-              final color = active
-                  ? (widget.isDarkMode ? Colors.white : DarbTheme.deepBlue)
-                  : Colors.grey;
+              final color = active ? DarbTheme.primaryBlue : (widget.isDarkMode ? Colors.white60 : const Color(0xFF6B8196));
               return Expanded(
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(16),
                   onTap: () {
                     setState(() => _tabIndex = i);
                     if (i == 0) {
@@ -532,25 +611,26 @@ class _HomeScreenState extends State<HomeScreen> {
                       _loadLocalCounters();
                     }
                   },
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    decoration: BoxDecoration(
-                      color: active
-                          ? (widget.isDarkMode ? Colors.white.withValues(alpha: 0.12) : DarbTheme.primaryBlue.withValues(alpha: 0.1))
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(navItems[i]['icon'] as IconData, color: color, size: 22),
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 220),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: active ? DarbTheme.primaryBlue.withValues(alpha: 0.14) : Colors.transparent,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Icon(navItems[i]['icon'] as IconData, color: color, size: 22),
+                        ),
                         const SizedBox(height: 3),
                         Text(
                           navItems[i]['label'] as String,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 11, fontWeight: active ? FontWeight.w800 : FontWeight.w500, color: color),
+                          style: TextStyle(fontSize: 11, fontWeight: active ? FontWeight.w800 : FontWeight.w600, color: color),
                         ),
                       ],
                     ),
@@ -1058,7 +1138,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => LessonReaderScreen(
-                        lessonId: item['id'].toString(),
+                        subjectId: item['subject_id']?.toString() ?? '',
+                        subjectName: item['subject_name'] ?? '',
+                        lesson: item,
+                        accentColor: DarbTheme.primaryBlue,
+                        isCompleted: false,
+                      ),
                         subjectName: item['subject_name'] ?? '',
                         title: item['title_ar'] ?? '',
                         content: item['content_md'] ?? '',

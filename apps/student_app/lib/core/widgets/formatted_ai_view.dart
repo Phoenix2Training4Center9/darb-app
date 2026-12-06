@@ -20,12 +20,11 @@ class FormattedAiView extends StatelessWidget {
     var s = raw.replaceAll('\r\n', '\n');
     s = s.replaceAll('<br>', '\n').replaceAll('<br/>', '\n').replaceAll('<br />', '\n');
     s = s.replaceAll(RegExp(r'^-{3,}$', multiLine: true), '');
-    // Convert \frac{A}{B} to (A ÷ B)
     for (var i = 0; i < 4; i++) {
       s = s.replaceAllMapped(RegExp(r'\\frac\{([^{}]*)\}\{([^{}]*)\}'), (m) => '(${m.group(1)} ÷ ${m.group(2)})');
     }
     s = s.replaceAllMapped(RegExp(r'\\text\{([^{}]*)\}'), (m) => m.group(1) ?? '');
-    s = s
+    return s
         .replaceAll(r'\[', '')
         .replaceAll(r'\]', '')
         .replaceAll(r'\(', '')
@@ -40,7 +39,6 @@ class FormattedAiView extends StatelessWidget {
         .replaceAll(r'\approx', '≈')
         .replaceAll(r'\leq', '≤')
         .replaceAll(r'\geq', '≥');
-    return s;
   }
 
   @override
@@ -49,45 +47,48 @@ class FormattedAiView extends StatelessWidget {
     final accent = accentColor ?? DarbTheme.primaryBlue;
     final baseColor = isDark ? const Color(0xFFEAF3FB) : const Color(0xFF17324D);
     final cleaned = sanitizeLatexAndHtml(content);
-    final blocks = _parseBlocks(cleaned);
+    final blocks = _parseBlocks(cleaned).where((b) => b.text.trim().isNotEmpty || b.rows.isNotEmpty).toList();
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (showCopyButton && cleaned.trim().isNotEmpty)
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: TextButton.icon(
-              style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: accent),
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: _stripMarkdown(cleaned)));
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('تم نسخ النص المنسّق بنجاح')),
-                );
-              },
-              icon: const Icon(Icons.copy_rounded, size: 16),
-              label: const Text('نسخ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+    return SelectionArea(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (showCopyButton && cleaned.trim().isNotEmpty)
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: accent),
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: cleaned.replaceAll('**', '').replaceAll('## ', '')));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('تم نسخ النص المنسّق بنجاح')),
+                  );
+                },
+                icon: const Icon(Icons.copy_rounded, size: 16),
+                label: const Text('نسخ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+              ),
             ),
-          ),
-        ...blocks.map((b) => _buildBlock(context, b, accent, baseColor, isDark)),
-      ],
+          ...blocks.map((b) => _buildBlock(b, accent, baseColor, isDark)),
+        ],
+      ),
     );
   }
 
-  Widget _buildBlock(BuildContext context, _MdBlock b, Color accent, Color baseColor, bool isDark) {
+  Widget _buildBlock(_MdBlock b, Color accent, Color baseColor, bool isDark) {
     switch (b.type) {
       case _BlockType.callout:
+        final cColor = b.calloutColor ?? const Color(0xFF5E35B1);
         return Container(
-          margin: const EdgeInsets.symmetric(vertical: 8),
+          margin: const EdgeInsets.symmetric(vertical: 10),
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: (b.calloutColor ?? accent).withValues(alpha: isDark ? 0.16 : 0.08),
-            borderRadius: BorderRadius.circular(14),
+            color: cColor.withValues(alpha: isDark ? 0.18 : 0.06),
+            borderRadius: BorderRadius.circular(16),
             border: Border(
-              right: BorderSide(color: b.calloutColor ?? accent, width: 4),
-              top: BorderSide(color: (b.calloutColor ?? accent).withValues(alpha: 0.2)),
-              left: BorderSide(color: (b.calloutColor ?? accent).withValues(alpha: 0.2)),
-              bottom: BorderSide(color: (b.calloutColor ?? accent).withValues(alpha: 0.2)),
+              right: BorderSide(color: cColor, width: 4),
+              top: BorderSide(color: cColor.withValues(alpha: 0.22)),
+              left: BorderSide(color: cColor.withValues(alpha: 0.22)),
+              bottom: BorderSide(color: cColor.withValues(alpha: 0.22)),
             ),
           ),
           child: Column(
@@ -95,33 +96,40 @@ class FormattedAiView extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Icon(b.calloutIcon ?? Icons.lightbulb_rounded, color: b.calloutColor ?? accent, size: 18),
+                  CircleAvatar(
+                    radius: 14,
+                    backgroundColor: cColor.withValues(alpha: 0.14),
+                    child: Icon(b.calloutIcon ?? Icons.school_rounded, color: cColor, size: 16),
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       b.prefix,
-                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: fontSize, color: b.calloutColor ?? accent),
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: fontSize, color: cColor),
                     ),
                   ),
                 ],
               ),
-              if (b.text.trim().isNotEmpty) ...[
-                const SizedBox(height: 6),
-                _richLine(b.text, baseColor, fontSize - 0.3, FontWeight.normal, b.calloutColor ?? accent),
-              ],
+              const SizedBox(height: 8),
+              _richLine(b.text, baseColor, fontSize - 0.3, FontWeight.normal, cColor),
             ],
           ),
         );
       case _BlockType.heading:
         return Container(
-          margin: const EdgeInsets.only(top: 12, bottom: 6),
+          margin: const EdgeInsets.only(top: 14, bottom: 6),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: accent.withValues(alpha: isDark ? 0.18 : 0.09),
+            color: accent.withValues(alpha: isDark ? 0.18 : 0.08),
             borderRadius: BorderRadius.circular(10),
             border: Border(right: BorderSide(color: accent, width: 4)),
           ),
-          child: _richLine(b.text, baseColor, fontSize + 1.5, FontWeight.w800, accent),
+          child: _richLine(b.text, isDark ? Colors.white : DarbTheme.deepBlue, fontSize + 1.5, FontWeight.w800, accent),
+        );
+      case _BlockType.subheading:
+        return Padding(
+          padding: const EdgeInsets.only(top: 10, bottom: 4),
+          child: _richLine(b.text, accent, fontSize + 0.5, FontWeight.w800, accent),
         );
       case _BlockType.bullet:
         return Padding(
@@ -130,7 +138,7 @@ class FormattedAiView extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                margin: const EdgeInsets.only(top: 8, left: 8, right: 4),
+                margin: const EdgeInsets.only(top: 9, left: 8, right: 4),
                 width: 7,
                 height: 7,
                 decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
@@ -146,7 +154,7 @@ class FormattedAiView extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                margin: const EdgeInsets.only(top: 2, left: 8, right: 2),
+                margin: const EdgeInsets.only(top: 3, left: 8, right: 2),
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(color: accent.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(6)),
                 child: Text(b.prefix, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: accent)),
@@ -164,11 +172,11 @@ class FormattedAiView extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: accent.withValues(alpha: 0.35)),
           ),
-          child: SelectableText(
+          child: Text(
             b.text.trim(),
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: fontSize + 1,
+              fontSize: fontSize + 0.5,
               fontWeight: FontWeight.w700,
               height: 1.7,
               color: isDark ? const Color(0xFF90CAF9) : DarbTheme.deepBlue,
@@ -176,50 +184,41 @@ class FormattedAiView extends StatelessWidget {
           ),
         );
       case _BlockType.table:
-        if (b.tableRows.isEmpty) return const SizedBox.shrink();
-        final headers = b.tableRows.first;
-        final dataRows = b.tableRows.length > 1 ? b.tableRows.sublist(1) : <List<String>>[];
+        if (b.rows.isEmpty) return const SizedBox.shrink();
+        final headers = b.rows.first;
+        final dataRows = b.rows.length > 1 ? b.rows.sublist(1) : <List<String>>[];
         return Container(
-          margin: const EdgeInsets.symmetric(vertical: 8),
+          margin: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: accent.withValues(alpha: 0.25)),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: isDark ? const Color(0xFF28486A) : const Color(0xFFD5E4F3)),
           ),
           clipBehavior: Clip.antiAlias,
-          child: Column(
+          child: Table(
+            border: TableBorder.symmetric(
+              inside: BorderSide(color: isDark ? const Color(0xFF233E5C) : const Color(0xFFE5EFF8)),
+            ),
             children: [
-              ...dataRows.asMap().entries.map((entry) {
-                final idx = entry.key;
-                final row = entry.value;
-                return Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  color: idx.isEven
-                      ? (isDark ? const Color(0xFF132940) : const Color(0xFFF8FBFF))
-                      : (isDark ? const Color(0xFF0F2033) : Colors.white),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: List.generate(row.length, (c) {
-                      final h = c < headers.length ? headers[c] : '';
-                      final v = row[c];
-                      if (v.trim().isEmpty) return const SizedBox.shrink();
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: RichText(
-                          text: TextSpan(
-                            style: TextStyle(fontSize: fontSize - 0.5, height: 1.5, color: baseColor),
-                            children: [
-                              if (h.isNotEmpty)
-                                TextSpan(text: '$h: ', style: TextStyle(fontWeight: FontWeight.w800, color: accent)),
-                              ..._inlineSpans(v, baseColor, fontSize - 0.5, FontWeight.normal, accent),
-                            ],
-                          ),
-                        ),
-                      );
-                    }),
-                  ),
-                );
-              }),
+              TableRow(
+                decoration: BoxDecoration(color: isDark ? const Color(0xFF1B3552) : const Color(0xFFEAF3FB)),
+                children: headers
+                    .map((h) => Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Text(h, textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w800, fontSize: fontSize - 1, color: isDark ? Colors.white : DarbTheme.deepBlue)),
+                        ))
+                    .toList(),
+              ),
+              ...dataRows.map(
+                (r) => TableRow(
+                  children: List.generate(headers.length, (idx) {
+                    final cell = idx < r.length ? r[idx] : '';
+                    return Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Text(cell, textAlign: TextAlign.center, style: TextStyle(fontSize: fontSize - 1.2, color: baseColor)),
+                    );
+                  }),
+                ),
+              ),
             ],
           ),
         );
@@ -232,15 +231,15 @@ class FormattedAiView extends StatelessWidget {
   }
 
   Widget _richLine(String text, Color baseColor, double size, FontWeight weight, Color accent) {
-    return SelectableText.rich(
+    return Text.rich(
       TextSpan(
         style: TextStyle(fontSize: size, height: 1.75, fontWeight: weight, color: baseColor),
-        children: _inlineSpans(text, baseColor, size, weight, accent),
+        children: _inlineSpans(text, accent),
       ),
     );
   }
 
-  List<TextSpan> _inlineSpans(String input, Color baseColor, double size, FontWeight weight, Color accent) {
+  List<TextSpan> _inlineSpans(String input, Color accent) {
     final spans = <TextSpan>[];
     final clean = input.replaceAll('`', '');
     final regex = RegExp(r'\*\*(.+?)\*\*|\*(.+?)\*');
@@ -266,10 +265,7 @@ class FormattedAiView extends StatelessWidget {
     int i = 0;
     while (i < lines.length) {
       final line = lines[i].trim();
-      if (line.isEmpty) {
-        i++;
-        continue;
-      }
+      if (line.isEmpty) { i++; continue; }
       if (line.startsWith('>')) {
         final buf = StringBuffer(line.replaceFirst(RegExp(r'^>\s*'), ''));
         i++;
@@ -278,13 +274,27 @@ class FormattedAiView extends StatelessWidget {
           buf.write(lines[i].trim().replaceFirst(RegExp(r'^>\s*'), ''));
           i++;
         }
-        blocks.add(_MdBlock(
-          _BlockType.callout,
-          prefix: 'ملاحظة وتوضيح مهم',
-          text: buf.toString(),
-          calloutColor: Colors.deepPurpleAccent,
-          calloutIcon: Icons.school_rounded,
-        ));
+        var txt = buf.toString().trim();
+        String title = 'ملاحظة وتوضيح مهم';
+        if (txt.contains('دردشة أستاذ')) {
+          final firstNl = txt.indexOf('\n');
+          if (firstNl > 0) {
+            title = txt.substring(0, firstNl).replaceAll('*', '').trim();
+            txt = txt.substring(firstNl + 1).trim();
+          } else {
+            title = 'دردشة أستاذ';
+            txt = txt.replaceFirst(RegExp(r'\*{0,2}دردشة أستاذ:?\*{0,2}\s*'), '').trim();
+          }
+        }
+        if (txt.isNotEmpty) {
+          blocks.add(_MdBlock(
+            _BlockType.callout,
+            prefix: title,
+            text: txt,
+            calloutColor: const Color(0xFF5E35B1),
+            calloutIcon: Icons.school_rounded,
+          ));
+        }
         continue;
       }
       if (line.startsWith('```')) {
@@ -295,89 +305,55 @@ class FormattedAiView extends StatelessWidget {
           i++;
         }
         i++;
-        blocks.add(_MdBlock(_BlockType.codeOrFormula, text: buf.toString()));
+        if (buf.toString().trim().isNotEmpty) {
+          blocks.add(_MdBlock(_BlockType.codeOrFormula, text: buf.toString()));
+        }
         continue;
       }
       if (line.startsWith('|') && line.endsWith('|')) {
         final rows = <List<String>>[];
         while (i < lines.length && lines[i].trim().startsWith('|')) {
           final rowLine = lines[i].trim();
-          final isSep = RegExp(r'^\|[\s\-:|]+\|$').hasMatch(rowLine);
-          if (!isSep) {
-            final cells = rowLine.substring(1, rowLine.length - 1).split('|').map((e) => e.trim()).toList();
-            rows.add(cells);
+          if (!RegExp(r'^\|[\s\-:|]+\|$').hasMatch(rowLine) && rowLine.length >= 2) {
+            rows.add(rowLine.substring(1, rowLine.length - 1).split('|').map((e) => e.trim()).toList());
           }
           i++;
         }
-        if (rows.isNotEmpty) blocks.add(_MdBlock(_BlockType.table, tableRows: rows));
+        if (rows.isNotEmpty) blocks.add(_MdBlock(_BlockType.table, rows: rows));
         continue;
       }
-      if (line.startsWith('#')) {
-        final title = line.replaceFirst(RegExp(r'^#+\s*'), '');
-        if (title.contains('دردشة') || title.contains('تعريف') || title.contains('توضيح') || title.contains('تنبيه') || title.contains('امتحان')) {
-          final bodyBuf = StringBuffer();
-          i++;
-          while (i < lines.length && lines[i].trim().isNotEmpty && !lines[i].trim().startsWith('#')) {
-            if (bodyBuf.isNotEmpty) bodyBuf.writeln();
-            bodyBuf.write(lines[i].trim());
-            i++;
-          }
-          blocks.add(_MdBlock(
-            _BlockType.callout,
-            prefix: title,
-            text: bodyBuf.toString(),
-            calloutColor: title.contains('امتحان') ? Colors.amber.shade700 : Colors.deepPurple,
-            calloutIcon: title.contains('تعريف') ? Icons.menu_book_rounded : Icons.school_rounded,
-          ));
-          continue;
-        }
-        blocks.add(_MdBlock(_BlockType.heading, text: title));
-        i++;
-        continue;
+      if (line.startsWith('### ')) {
+        blocks.add(_MdBlock(_BlockType.subheading, text: line.substring(4)));
+        i++; continue;
       }
-      if (RegExp(r'^[-•*]\s+').hasMatch(line)) {
-        blocks.add(_MdBlock(_BlockType.bullet, text: line.replaceFirst(RegExp(r'^[-•*]\s+'), '')));
-        i++;
-        continue;
+      if (line.startsWith('## ') || line.startsWith('# ')) {
+        blocks.add(_MdBlock(_BlockType.heading, text: line.replaceFirst(RegExp(r'^#{1,3}\s*'), '')));
+        i++; continue;
       }
-      final numMatch = RegExp(r'^(\d+)[\)\.]\s+(.*)$').firstMatch(line);
+      if (line.startsWith('- ') || line.startsWith('* ') || line.startsWith('• ')) {
+        blocks.add(_MdBlock(_BlockType.bullet, text: line.substring(2).trim()));
+        i++; continue;
+      }
+      final numMatch = RegExp(r'^(\d+)[\.\)]\s+(.+)$').firstMatch(line);
       if (numMatch != null) {
         blocks.add(_MdBlock(_BlockType.numbered, prefix: numMatch.group(1)!, text: numMatch.group(2)!));
-        i++;
-        continue;
-      }
-      if (line.contains('=') && line.length < 70 && !line.contains('http')) {
-        blocks.add(_MdBlock(_BlockType.codeOrFormula, text: line));
-        i++;
-        continue;
+        i++; continue;
       }
       blocks.add(_MdBlock(_BlockType.paragraph, text: line));
       i++;
     }
     return blocks;
   }
-
-  String _stripMarkdown(String raw) {
-    return raw.replaceAll('**', '').replaceAll('## ', '').replaceAll('### ', '').replaceAll('```', '');
-  }
 }
 
-enum _BlockType { heading, bullet, numbered, codeOrFormula, table, callout, paragraph }
+enum _BlockType { heading, subheading, bullet, numbered, codeOrFormula, table, callout, paragraph }
 
 class _MdBlock {
   final _BlockType type;
   final String text;
   final String prefix;
-  final List<List<String>> tableRows;
+  final List<List<String>> rows;
   final Color? calloutColor;
   final IconData? calloutIcon;
-
-  _MdBlock(
-    this.type, {
-    this.text = '',
-    this.prefix = '',
-    this.tableRows = const [],
-    this.calloutColor,
-    this.calloutIcon,
-  });
+  _MdBlock(this.type, {this.text = '', this.prefix = '', this.rows = const [], this.calloutColor, this.calloutIcon});
 }
