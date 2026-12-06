@@ -1144,6 +1144,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         accentColor: DarbTheme.primaryBlue,
                         isCompleted: false,
                       ),
+                    ),
+                  ),
+                ),
               )),
       ],
     );

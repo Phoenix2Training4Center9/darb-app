@@ -14,15 +14,14 @@ class DarbTheme {
   static ThemeData get lightTheme {
     final base = ThemeData(
       useMaterial3: true,
-      brightness: Brightness.light,
       fontFamily: 'Cairo',
+      brightness: Brightness.light,
       colorScheme: ColorScheme.fromSeed(
         seedColor: primaryBlue,
         primary: primaryBlue,
         secondary: deepBlue,
         surface: Colors.white,
         brightness: Brightness.light,
-      fontFamily: 'Cairo',
       ),
       scaffoldBackgroundColor: scaffoldBg,
       appBarTheme: const AppBarTheme(
@@ -76,15 +75,14 @@ class DarbTheme {
   static ThemeData get darkTheme {
     final base = ThemeData(
       useMaterial3: true,
-      brightness: Brightness.dark,
       fontFamily: 'Cairo',
+      brightness: Brightness.dark,
       colorScheme: ColorScheme.fromSeed(
         seedColor: primaryBlue,
         primary: primaryBlue,
         secondary: const Color(0xFF4EA5E8),
         surface: darkSurface,
         brightness: Brightness.dark,
-      fontFamily: 'Cairo',
       ),
       scaffoldBackgroundColor: darkBg,
       appBarTheme: const AppBarTheme(
