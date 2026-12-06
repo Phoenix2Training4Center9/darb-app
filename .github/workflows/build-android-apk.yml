@@ -85,6 +85,12 @@ jobs:
                   gr.write_text(s)
           PY
 
+      - name: Bundle offline Cairo Arabic font
+        working-directory: apps/student_app
+        run: |
+          mkdir -p assets/fonts
+          curl -sL "https://github.com/google/fonts/raw/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf" -o assets/fonts/Cairo.ttf
+
       - name: Install dependencies & build debug APK
         working-directory: apps/student_app
         run: |

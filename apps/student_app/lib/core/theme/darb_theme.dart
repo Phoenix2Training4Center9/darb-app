@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 class DarbTheme {
   static const Color primaryBlue = Color(0xFF1769AA);
@@ -10,17 +9,20 @@ class DarbTheme {
   static const Color darkBg = Color(0xFF0A1726);
   static const Color darkSurface = Color(0xFF122438);
   static const Color darkCard = Color(0xFF162D46);
+  static const Color darkAccent = Color(0xFF4EA5E8);
 
   static ThemeData get lightTheme {
     final base = ThemeData(
       useMaterial3: true,
       brightness: Brightness.light,
+      fontFamily: 'Cairo',
       colorScheme: ColorScheme.fromSeed(
         seedColor: primaryBlue,
         primary: primaryBlue,
         secondary: deepBlue,
         surface: Colors.white,
         brightness: Brightness.light,
+      fontFamily: 'Cairo',
       ),
       scaffoldBackgroundColor: scaffoldBg,
       appBarTheme: const AppBarTheme(
@@ -68,24 +70,21 @@ class DarbTheme {
         ),
       ),
     );
-    return base.copyWith(
-      textTheme: GoogleFonts.cairoTextTheme(base.textTheme).apply(
-        bodyColor: textDark,
-        displayColor: deepBlue,
-      ),
-    );
+    return base;
   }
 
   static ThemeData get darkTheme {
     final base = ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
+      fontFamily: 'Cairo',
       colorScheme: ColorScheme.fromSeed(
         seedColor: primaryBlue,
         primary: primaryBlue,
         secondary: const Color(0xFF4EA5E8),
         surface: darkSurface,
         brightness: Brightness.dark,
+      fontFamily: 'Cairo',
       ),
       scaffoldBackgroundColor: darkBg,
       appBarTheme: const AppBarTheme(
@@ -133,11 +132,6 @@ class DarbTheme {
         ),
       ),
     );
-    return base.copyWith(
-      textTheme: GoogleFonts.cairoTextTheme(base.textTheme).apply(
-        bodyColor: const Color(0xFFEAF3FB),
-        displayColor: Colors.white,
-      ),
-    );
+    return base;
   }
 }

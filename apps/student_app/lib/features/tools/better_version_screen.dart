@@ -325,6 +325,16 @@ class _AyahAndSurahAudioScreenState extends State<_AyahAndSurahAudioScreen> {
     {'name': 'الشيخ هزاع البلوشي', 'match': 'البلوشي', 'fallback': 'https://server11.mp3quran.net/hazza/'},
     {'name': 'الشيخ محمد أيوب', 'match': 'أيوب', 'fallback': 'https://server8.mp3quran.net/ayyub/'},
     {'name': 'الشيخ محمد صديق المنشاوي', 'match': 'المنشاوي', 'fallback': 'https://server10.mp3quran.net/minsh/'},
+    {'name': 'الشيخ محمد اللحيدان', 'match': 'اللحيدان', 'fallback': 'https://server8.mp3quran.net/lhdan/'},
+    {'name': 'الشيخ ياسر الدوسري', 'match': 'الدوسري', 'fallback': 'https://server11.mp3quran.net/yasser/'},
+    {'name': 'الشيخ ماهر المعيقلي', 'match': 'المعيقلي', 'fallback': 'https://server12.mp3quran.net/maher/'},
+    {'name': 'الشيخ مشاري العفاسي', 'match': 'العفاسي', 'fallback': 'https://server8.mp3quran.net/afs/'},
+    {'name': 'الشيخ عبدالباسط عبدالصمد', 'match': 'عبدالباسط', 'fallback': 'https://server7.mp3quran.net/basit/'},
+    {'name': 'الشيخ محمود خليل الحصري', 'match': 'الحصري', 'fallback': 'https://server13.mp3quran.net/husr/'},
+    {'name': 'الشيخ فارس عباد', 'match': 'فارس', 'fallback': 'https://server8.mp3quran.net/frs_a/'},
+    {'name': 'الشيخ إدريس أبكر', 'match': 'إدريس', 'fallback': 'https://server6.mp3quran.net/abkr/'},
+    {'name': 'الشيخ بندر بليلة', 'match': 'بليلة', 'fallback': 'https://server6.mp3quran.net/balilah/'},
+    {'name': 'الشيخ سعد الغامدي', 'match': 'الغامدي', 'fallback': 'https://server7.mp3quran.net/s_gmd/'},
   ];
   final Map<int, String> _resolvedServers = {};
 

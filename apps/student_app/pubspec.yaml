@@ -28,7 +28,6 @@ dependencies:
   math_expressions: ^2.6.0
   sensors_plus: ^6.1.0
   audioplayers: ^6.1.0
-  google_fonts: ^6.2.1
 
 dependency_overrides:
   archive: 3.6.1
@@ -43,3 +42,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/audio/
+  fonts:
+    - family: Cairo
+      fonts:
+        - asset: assets/fonts/Cairo.ttf

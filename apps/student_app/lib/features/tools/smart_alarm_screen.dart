@@ -37,8 +37,6 @@ class _SmartAlarmScreenState extends State<SmartAlarmScreen> {
   @override
   void initState() {
     super.initState();
-    _alarmPlayer.setReleaseMode(ReleaseMode.loop);
-    _alarmPlayer.play(AssetSource('audio/${widget.soundKey}.wav'));
     _load();
   }
 
@@ -101,8 +99,6 @@ class _SmartAlarmScreenState extends State<SmartAlarmScreen> {
 
   @override
   void dispose() {
-    _alarmPlayer.stop();
-    _alarmPlayer.dispose();
     _previewPlayer.dispose();
     super.dispose();
   }
