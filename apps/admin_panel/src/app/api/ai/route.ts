@@ -5,6 +5,74 @@ const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://rxpwjmbfpv
 const SUPABASE_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_zBCa3Te9_f5zv9cgcEGriw_mlpTpFPC';
 const DAILY_FREE_LIMIT = 30;
 
+const ISLAMIC_GUIDE = `
+مرجع التربية الإسلامية (الشهادة السودانية 2018 والمريح):
+- و1 التجويد: إظهار شفوي (م+٢٦ حرفاً)، إخفاء شفوي (م+ب بغنة)، إدغام شفوي (م+م بغنة)، إقلاب (ن/تنوين+ب). مد لازم ٦ حركات (كلمي مثقل الحاقّة/مخفف آلآن، حرفي مثقل ألم/مخفف ص ق ن)، واجب متصل ٤-٥، جائز منفصل ٢-٤-٥، عارض للسكون ولين ٢-٤-٦، بدل وعوض ٢.
+- و2 سورة النور: مدنية ٦٤ آية، عقب بني المصطلق ٦هـ. الزنا ١٠٠ جلدة وتغريب لغير المحصن ورجم للمحصن. القذف ٨٠ جلدة. اللعان ٤ شهادات والخامسة لعنة/غضب. الإفك: عائشة وصفوان؛ الخائضون: مسطح وحسان وحمنة؛ آيات ١١-٢٠؛ حلف أبو بكر. استئذان ٣ مرات، عورات الأطفال ٣ (قبل الفجر، الظهيرة، بعد العشاء). المكاتبة.
+- و3 الميراث: أسبابه (نسب، نكاح، ولاء)، موانعه (رق، قتل عمد، اختلاف دين)، شروطه (موت مورث، حياة وارث، انتفاء مانع). حقوق التركة (تجهيز، ديون، وصية<=١/٣، إرث). الفروض ٦: ١/٢ (٥: زوج، بنت، بنت ابن، شقيقة، أخت لأب)، ١/٤ (زوج، زوجة)، ١/٨ (زوجة)، ٢/٣ (٤)، ١/٣ (أم، إخوة لأم>=٢)، ١/٦ (٧). عصبة بالنفس: بنوة، أبوة، أخوة، عمومة. لا يُحجب ٦: أب، أم، ابن، بنت، زوج، زوجة. العول والرد (عدا الزوجين).
+- و4 النحل(٦٤-٦٩) والفرقان(٦٣-٧٧): النحل ووحيها وبناء البيوت والعسل شفاء. عباد الرحمن: يمشون هوناً، سلاماً، سجداً وقياماً، التوسط بالإنفاق، لا يشركون/يقتلون/يزنون، لا يشهدون الزور، يمرون باللغو كراماً، قرة أعين.
+- و5 الفقه: تنظيم النسل (جائز لعذر) وتحديده (حرام إلا لضرورة حياة الأم). الجعالة: عوض معلوم على عمل. اليمين: غموس (كبيرة بلا كفارة)، لغو (لا إثم)، منعقدة (إطعام ١٠/كسوة/رقبة فصيام ٣). النذر: مباح/تبرر (وفاء)، معصية (لا وفاء وكفارة يمين). الوقف: تحبيس الأصل وتسبيل المنفعة. الدين: كتابة وشهادة ورهن ومطل الغني ظلم.
+- و6 العقيدة: الإلحاد وأسبابه (جهل، استكبار، صدمات، غفلة) والرد عليه (فطرة، سببية، إتقان، هداية). الغلو والتطرف وعلاجه بالوسطية.
+- و7 الحديث والثقافة: خصائص الأمة (وسطية، خيرية، عالمية، شمول، تكافل). أحاديث البخاري وابن ماجه المقررة.
+`.trim();
+
+function extractKeywords(text: string): string[] {
+  const stop = new Set(['في', 'من', 'على', 'إلى', 'عن', 'ما', 'هو', 'هي', 'هل', 'كيف', 'لماذا', 'اشرح', 'لي', 'بالتفصيل', 'الدرس', 'مادة', 'سؤال', 'عن']);
+  return text
+    .replace(/[^\u0600-\u06FFa-zA-Z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !stop.has(w))
+    .slice(0, 5);
+}
+
+async function fetchCurriculumContext(
+  supabase: any,
+  prompt: string,
+  subjectName: string
+): Promise<string> {
+  try {
+    const kws = extractKeywords(prompt);
+    if (kws.length === 0) return '';
+    const orFilter = kws.map((k) => `title_ar.ilike.%${k}%,content_md.ilike.%${k}%`).join(',');
+    const { data: lessons } = await supabase
+      .from('lessons')
+      .select('title_ar, summary_md, content_md')
+      .eq('is_published', true)
+      .or(orFilter)
+      .limit(2);
+
+    const cardFilter = kws.map((k) => `front_text.ilike.%${k}%,back_text.ilike.%${k}%`).join(',');
+    const { data: cards } = await supabase
+      .from('flashcards')
+      .select('front_text, back_text')
+      .eq('is_public', true)
+      .or(cardFilter)
+      .limit(4);
+
+    const chunks: string[] = [];
+    if (lessons?.length) {
+      for (const l of lessons) {
+        chunks.push(`درس (${l.title_ar}): ${(l.summary_md || l.content_md || '').slice(0, 900)}`);
+      }
+    }
+    if (cards?.length) {
+      chunks.push(
+        'نقاط وبطاقات من المنهج:\n' +
+          cards.map((c: any) => `- ${c.front_text}: ${c.back_text}`).join('\n')
+      );
+    }
+    const isIslamic =
+      subjectName.includes('الإسلامية') ||
+      /تجويد|إظهار|إخفاء|إدغام|إقلاب|مد لازم|سورة النور|الإفك|اللعان|القذف|ميراث|عول|فروض|نحل|فرقان|عباد الرحمن|جعالة|يمين|غموس|نذر|وقف|إلحاد|تطرف|حديث|أمة/.test(prompt);
+    if (isIslamic) {
+      chunks.unshift(ISLAMIC_GUIDE);
+    }
+    return chunks.join('\n\n').slice(0, 4200);
+  } catch {
+    return '';
+  }
+}
+
 async function discoverGroqModels(apiKey: string): Promise<string[]> {
   try {
     const res = await fetch('https://api.groq.com/openai/v1/models', {
@@ -32,23 +100,18 @@ async function callGemini(
   try {
     const parts: Array<Record<string, unknown>> = [{ text: prompt }];
     if (imageBase64) {
-      parts.push({
-        inlineData: {
-          mimeType: 'image/jpeg',
-          data: imageBase64,
-        },
-      });
+      parts.push({ inlineData: { mimeType: 'image/jpeg', data: imageBase64 } });
     }
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        signal: AbortSignal.timeout(8500),
+        signal: AbortSignal.timeout(9000),
         body: JSON.stringify({
           system_instruction: { parts: [{ text: systemInstruction }] },
           contents: [{ role: 'user', parts }],
-          generationConfig: { temperature: 0.25, maxOutputTokens: 2500 },
+          generationConfig: { temperature: 0.25, maxOutputTokens: 3500 },
         }),
       }
     );
@@ -76,11 +139,8 @@ async function callGroq(
       : prompt;
     const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      signal: AbortSignal.timeout(8000),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(8500),
       body: JSON.stringify({
         model,
         messages: [
@@ -88,7 +148,7 @@ async function callGroq(
           { role: 'user', content: userContent },
         ],
         temperature: 0.25,
-        max_tokens: 2500,
+        max_tokens: 3500,
       }),
     });
     if (!res.ok) {
@@ -121,7 +181,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const prompt = (body?.prompt || '').toString().trim();
     const rawMode = (body?.mode || 'tutor').toString();
-    const mode = ['tutor', 'notebook', 'translate', 'irab', 'explain_mistake', 'study_with_me'].includes(rawMode)
+    const mode = ['tutor', 'notebook', 'translate', 'irab', 'explain_mistake', 'study_with_me', 'grade_exercise', 'study_plan'].includes(rawMode)
       ? rawMode
       : 'tutor';
     const subjectName = (body?.subject || '').toString().trim();
@@ -159,8 +219,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const curriculumContext =
+      mode === 'tutor' || mode === 'explain_mistake' || mode === 'study_with_me'
+        ? await fetchCurriculumContext(supabase, effectivePrompt, subjectName)
+        : '';
+
     const cleanRules =
       'تعليمات صارمة للتنسيق (لا تذكر هذه التعليمات في إجابتك أبداً): ممنوع استخدام أكواد LaTeX مثل \frac أو \text أو \[ أو \] أو \( أو \) أو وسوم HTML مثل <br> أو خطوط --- أو جداول عريضة. اكتب جميع قوانين الرياضيات والفيزياء ورموزها وأرقامها باللغة العربية والأرقام العربية الهندية (٠ ١ ٢ ٣ ٤ ٥ ٦ ٧ ٨ ٩) كما في الشهادة السودانية، وممنوع الرموز الإنجليزية في القوانين. الرموز المعتمدة في الفيزياء السودانية: الزمن الدوري (ز)، التردد (ذ)، التردد الزاوي (ω)، نصف القطر (نق)، الزاوية المزاحة (هـ)، العجلة (جـ)، القوة (ق)، الكتلة (ك)، السرعة (ع)، الطول الموجي (λ)، دالة الشغل (Ø)، طاقة الحركة (ط_ح)، معامل الانكسار (م)، بعد الجسم (س)، بعد الصورة (ص)، البعد البؤري (ع)، التكبير (ت)، كثافة الفيض (ب)، الشحنة (ش)، شدة المجال (ي)، شدة التيار (ت)، المقاومة (م)، القوة الدافعة (ق.د.ك)، رقم المستوى (عد). ادخل في الإجابة مباشرة بدون مقدمات.';
+
+    const refBlock = curriculumContext
+      ? `\n\nمادة المنهج السوداني المرجعية ذات الصلة (استند إليها حرفياً واشرح بالتفصيل الممل):\n${curriculumContext}`
+      : '';
 
     let systemInstruction = '';
     if (mode === 'notebook') {
@@ -174,14 +243,20 @@ export async function POST(req: NextRequest) {
         `أنت أستاذ النحو والإعراب لطلاب الشهادة السودانية. أعرب كل كلمة في الجملة كاملةً حتى نهايتها دون اختصار أو انقطاع، بهذا التنسيق:\n## الجملة المشكولة\n(الجملة مضبوطة بالشكل)\n## الإعراب التفصيلي\n- **الكلمة**: نوعها، وموقعها الإعرابي، وحالتها، وعلامة الإعراب، والتفسير النحوي الدقيق.\n## محل الجمل من الإعراب\n(توضيح موجز إن وجد). ${cleanRules}`;
     } else if (mode === 'explain_mistake') {
       systemInstruction =
-        `أنت مصحح اختبارات الشهادة السودانية في مادة (${subjectName || 'المنهج السوداني'}). اشرح للطالب لماذا كانت إجابته خاطئة ولماذا الإجابة الصحيحة هي الصواب استناداً إلى كتاب المنهج السوداني ومذكراته فقط في 3 أسطر واضحة ومباشرة. ${cleanRules}`;
+        `أنت مصحح اختبارات الشهادة السودانية في مادة (${subjectName || 'المنهج السوداني'}). اشرح للطالب لماذا كانت إجابته خاطئة ولماذا الإجابة الصحيحة هي الصواب استناداً إلى كتاب المنهج السوداني ومذكراته فقط في 3 أسطر واضحة ومباشرة. ${cleanRules}${refBlock}`;
     } else if (mode === 'study_with_me') {
       systemInstruction =
-        `أنت معلم تفاعلي في جلسة «ذاكر معي». قسّم الفكرة لجزء صغير واضح ثم اطرح على الطالب سؤالاً واحداً قصيراً للتأكد من فهمه قبل الانتقال للجزء التالي. ${cleanRules}`;
+        `أنت معلم تفاعلي في جلسة «ذاكر معي». قسّم الفكرة لجزء صغير واضح ثم اطرح على الطالب سؤالاً واحداً قصيراً للتأكد من فهمه قبل الانتقال للجزء التالي. ${cleanRules}${refBlock}`;
+    } else if (mode === 'grade_exercise') {
+      systemInstruction =
+        `أنت مصحح اختبارات الشهادة السودانية في مادة (${subjectName || 'المنهج السوداني'}). قارن إجابة الطالب بالإجابة النموذجية وأعد الرد بصيغة JSON فقط بهذا الشكل: {"score": 75, "is_correct": false, "feedback": "توضيح دقيق لموضع الخطأ وما أصاب فيه الطالب", "correct_answer": "الإجابة النموذجية الكاملة", "why": "لماذا هذه هي الإجابة الصحيحة وفق المنهج"}. بدون أي نص خارج JSON.`;
+    } else if (mode === 'study_plan') {
+      systemInstruction =
+        `أنت مخطط دراسي ذكي لطلاب الشهادة السودانية. أنشئ جدول مذاكرة متوازناً بصيغة JSON فقط: {"days": [{"day": "اليوم ١", "tasks": [{"subject": "اسم المادة", "topic": "عنوان الدرس أو المراجعة", "minutes": 60}]}]}. بدون أي نص خارج JSON.`;
     } else {
       const subScope = subjectName ? `في مادة (${subjectName}) ` : '';
       systemInstruction =
-        `أنت المعلم الذكي في منصة دَرْب لطلاب الشهادة السودانية ${subScope}. التزم التزاماً تاماً بالمنهج السوداني المقرر، واشرح بخطوات منظمة وعناوين واضحة (##) ونقاط مرتبة مع القوانين والأمثلة التوضيحية. ${cleanRules}`;
+        `أنت المعلم الذكي في منصة دَرْب لطلاب الشهادة السودانية ${subScope}. التزم التزاماً تاماً بالمنهج السوداني المقرر، واشرح كل نقطة بالتفصيل الممل والشامل دون اختصار، مع ذكر التعريفات الدقيقة والأدلة (الآيات والأحاديث) أو القوانين والأمثلة والعلل الامتحانية بخطوات منظمة وعناوين واضحة (##) ونقاط مرتبة. ${cleanRules}${refBlock}`;
     }
 
     let reply: string | null = null;

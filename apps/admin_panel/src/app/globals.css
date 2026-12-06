@@ -182,3 +182,7 @@ body {
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { padding: 10px 8px; border-bottom: 1px solid var(--border); text-align: right; }
 th { color: var(--deep); font-weight: 800; background: var(--bg); }
+
+.pill-tag { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #EAF3FB; color: #1769AA; margin-left: 6px; }
+.ingest-box { border: 2px dashed #9EC5E8; background: #F8FBFF; border-radius: 16px; padding: 16px; margin-bottom: 14px; }
+.preview-sec { border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-bottom: 10px; background: #FAFDFE; }
