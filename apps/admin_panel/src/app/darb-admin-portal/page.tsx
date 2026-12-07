@@ -87,7 +87,9 @@ export default function AdminPage() {
   const [ingSaving, setIngSaving] = useState(false);
   const [ingBundle, setIngBundle] = useState<IngestBundle | null>(null);
   const [pdfFromPage, setPdfFromPage] = useState(1);
-  const [pdfToPage, setPdfToPage] = useState(10);
+  const [pdfToPage, setPdfToPage] = useState(5);
+  const [pdfImages, setPdfImages] = useState<string[]>([]);
+  const [bundleImporting, setBundleImporting] = useState(false);
 
   // Settings
   const [setWhatsapp, setSetWhatsapp] = useState('');
@@ -177,8 +179,9 @@ export default function AdminPage() {
 
   async function handleFileRead(file: File | undefined) {
     if (!file) return;
+    setPdfImages([]);
     if (file.name.toLowerCase().endsWith('.pdf')) {
-      flash('جاري استخراج النص من ملف PDF مباشرة...');
+      flash('جاري قراءة صفحات PDF...');
       try {
         const w = window as unknown as Record<string, any>;
         if (!w.pdfjsLib) {
@@ -201,8 +204,29 @@ export default function AdminPage() {
           const content = await page.getTextContent();
           out += content.items.map((it: any) => it.str).join(' ') + '\n\n';
         }
-        setIngText(out.slice(0, 14000));
-        flash(`تم استخراج صفحات ${start}–${end} من أصل ${pdf.numPages} صفحة! اضغط تحليل الآن.`);
+        if (out.trim().length >= 120) {
+          setIngText(out.slice(0, 14000));
+          flash(`تم استخراج النص من صفحات ${start}–${end} (${pdf.numPages} صفحة).`);
+        } else {
+          const capEnd = Math.min(end, start + 4);
+          const imgs: string[] = [];
+          for (let p = start; p <= capEnd; p++) {
+            const page = await pdf.getPage(p);
+            const vp = page.getViewport({ scale: 1.4 });
+            const canvas = document.createElement('canvas');
+            canvas.width = vp.width;
+            canvas.height = vp.height;
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              await page.render({ canvasContext: ctx, viewport: vp }).promise;
+              const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+              imgs.push(dataUrl.split(',')[1]);
+            }
+          }
+          setPdfImages(imgs);
+          setIngText(`[PDF مصوّر: تم تجهيز ${imgs.length} صفحات (${start}–${capEnd}) للقراءة البصرية بالذكاء الاصطناعي]`);
+          flash(`كتاب مصوّر! تم تجهيز صفحات ${start}–${capEnd} للقراءة البصرية. اضغط تحليل الآن.`);
+        }
       } catch (e: unknown) {
         flash(e instanceof Error ? e.message : 'خطأ في قراءة PDF');
       }
@@ -210,7 +234,90 @@ export default function AdminPage() {
     }
     const text = await file.text();
     setIngText(text.slice(0, 14000));
-    flash(`تم تحميل ${Math.min(text.length, 14000)} حرف من الملف للمعالجة.`);
+    flash(`تم تحميل ${Math.min(text.length, 14000)} حرف من الملف.`);
+  }
+
+  async function handleBundleUpload(file: File | undefined) {
+    if (!file) return;
+    setBundleImporting(true);
+    try {
+      const raw = await file.text();
+      const pkg = JSON.parse(raw);
+      const subName = (pkg.subjectName || '').toString().trim();
+      const sub = subjects.find(s => s.name_ar === subName) || subjects.find(s => s.id === ingSubject);
+      if (!sub) throw new Error('لم يتم العثور على المادة المطابقة.');
+      const unitsArr = Array.isArray(pkg.units) ? pkg.units : [];
+      let lCount = 0, dCount = 0, fCount = 0, qTotal = 0;
+      const labels = ['A', 'B', 'C', 'D'];
+
+      for (const uPkg of unitsArr) {
+        const uTitle = (uPkg.title_ar || '').toString().trim();
+        if (!uTitle) continue;
+        let unitRow = units.find(u => u.subject_id === sub.id && u.title_ar === uTitle);
+        let unitId = unitRow?.id;
+        if (!unitId) {
+          const { data: uIns } = await supabase.from('units').insert({
+            subject_id: sub.id, title_ar: uTitle, title_en: uPkg.title_en || uTitle,
+            sort_order: uPkg.sort_order ?? 1, is_published: true,
+          }).select('id').single();
+          unitId = uIns?.id;
+        }
+        if (!unitId) continue;
+
+        if (pkg.replaceLessonsForUnits && Array.isArray(uPkg.lessons) && uPkg.lessons.length > 0) {
+          await supabase.from('lessons').delete().eq('unit_id', unitId);
+        }
+        if (Array.isArray(uPkg.lessons) && uPkg.lessons.length > 0) {
+          await supabase.from('lessons').insert(uPkg.lessons.map((l: any) => ({
+            unit_id: unitId, title_ar: l.title_ar, title_en: l.title_ar,
+            summary_md: l.summary_md || '', content_md: l.content_md || '',
+            is_free: true, is_published: true,
+          })));
+          lCount += uPkg.lessons.length;
+        }
+        if (Array.isArray(uPkg.dictionary) && uPkg.dictionary.length > 0) {
+          await supabase.from('dictionary_terms').insert(uPkg.dictionary.map((d: any, i: number) => ({
+            subject_id: sub.id, unit_title: uTitle, term: d.term, meaning: d.meaning,
+            example: d.example || '', sort_order: i + 1, is_public: true,
+          })));
+          dCount += uPkg.dictionary.length;
+        }
+        if (Array.isArray(uPkg.flashcards) && uPkg.flashcards.length > 0) {
+          await supabase.from('flashcards').insert(uPkg.flashcards.map((fc: any) => ({
+            subject_id: sub.id, unit_title: uTitle, category: fc.category || 'المفاهيم الأساسية',
+            front_text: fc.front_text, back_text: fc.back_text, is_public: true,
+          })));
+          fCount += uPkg.flashcards.length;
+        }
+        if (Array.isArray(uPkg.questions) && uPkg.questions.length > 0) {
+          for (const qItem of uPkg.questions) {
+            const { data: qRow } = await supabase.from('questions').insert({
+              subject_id: sub.id, unit_id: unitId, stem_ar: qItem.stem,
+              question_type: 'mcq', difficulty: qItem.difficulty || 'medium', is_published: true,
+            }).select('id').single();
+            if (qRow?.id && Array.isArray(qItem.options)) {
+              const { data: insOpts } = await supabase.from('question_options').insert(
+                qItem.options.slice(0, 4).map((txt: string, i: number) => ({
+                  question_id: qRow.id, label: labels[i], option_text_ar: txt, sort_order: i + 1,
+                }))
+              ).select('id, label');
+              const cOpt = insOpts?.find(o => o.label === labels[qItem.correct_index || 0]);
+              if (cOpt) {
+                await supabase.from('answer_keys').insert({
+                  question_id: qRow.id, correct_option_id: cOpt.id, explanation_ar: qItem.explanation || '',
+                });
+              }
+              qTotal++;
+            }
+          }
+        }
+      }
+      flash(`تم استيراد الحزمة بنجاح: ${lCount} درس، ${dCount} قاموس، ${fCount} بطاقة، ${qTotal} سؤال!`);
+      loadAllData();
+    } catch (e: unknown) {
+      flash(e instanceof Error ? e.message : 'خطأ في استيراد الحزمة');
+    }
+    setBundleImporting(false);
   }
 
   async function runSmartIngest() {
@@ -228,7 +335,7 @@ export default function AdminPage() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session?.access_token || ''}`,
         },
-        body: JSON.stringify({ subjectName: subName, unitTitle: ingUnit.trim(), rawText: ingText }),
+        body: JSON.stringify({ subjectName: subName, unitTitle: ingUnit.trim(), rawText: pdfImages.length ? '' : ingText, pageImages: pdfImages }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'فشل التحليل');
@@ -513,6 +620,13 @@ export default function AdminPage() {
             <p style={{ fontSize: 13, color: '#5F778E', marginBottom: 12 }}>
               ارفع ملف نصي أو الصق محتوى أي وحدة من الكتاب أو المذكرة؛ وسيقوم الذكاء بتوليد الدرس (مع «دردشة أستاذ» باللهجة السودانية وجداول المقارنة والتدريبات)، والقاموس، والبطاقات، وأسئلة الامتحانات معاً.
             </p>
+            <div className="ingest-box" style={{ borderColor: '#1B8A5A', background: '#F2FBF6' }}>
+              <label style={{ fontSize: 13, fontWeight: 800, color: '#1B8A5A', display: 'block', marginBottom: 6 }}>
+                استيراد حزمة مادة كاملة دفعة واحدة (.json) — بدون نسخ ولصق:
+              </label>
+              <input type="file" accept=".json" disabled={bundleImporting} onChange={e => handleBundleUpload(e.target.files?.[0])} />
+              {bundleImporting && <div style={{ fontSize: 12, color: '#1B8A5A', marginTop: 6 }}>جاري حقن الدروس والقاموس والبطاقات والأسئلة وربطها بالأبواب...</div>}
+            </div>
             <div className="grid-2">
               <select value={ingSubject} onChange={e => setIngSubject(e.target.value)}>
                 {subjects.map(s => <option key={s.id} value={s.id}>{s.name_ar}</option>)}
